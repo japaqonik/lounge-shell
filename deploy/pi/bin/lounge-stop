@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# lounge-stop [timeout-seconds] — stop the running Lounge Shell app.
+# SIGTERM to the wrapper (forwarded to the app), then SIGKILL after the timeout.
+# Prints "idle" when nothing was running, "stopped:<id>" or "killed:<id>".
+set -u
+
+RUNDIR="${LOUNGE_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
+PIDF="$RUNDIR/lounge.pid"
+timeout="${1:-3}"
+
+if ! { [ -r "$PIDF" ] && read -r wpid apid id <"$PIDF" 2>/dev/null && [ -n "${wpid:-}" ]; }; then
+    rm -f "$PIDF" 2>/dev/null
+    echo "idle"
+    exit 0
+fi
+
+if ! kill -0 "$wpid" 2>/dev/null; then
+    rm -f "$PIDF"
+    echo "idle"
+    exit 0
+fi
+
+kill -TERM "$wpid" 2>/dev/null
+
+steps=$(awk -v t="$timeout" 'BEGIN { printf "%d", t * 10 }')
+for _ in $(seq 1 "$steps"); do
+    if ! kill -0 "$wpid" 2>/dev/null; then
+        echo "stopped:$id"
+        exit 0
+    fi
+    sleep 0.1
+done
+
+# Escalate. A detached wrapper leads its own process group: kill the whole
+# group (browser helpers included). Never kill a group we do not own.
+pgid=$(ps -o pgid= -p "$wpid" 2>/dev/null | tr -d ' ')
+if [ -n "$pgid" ] && [ "$pgid" = "$wpid" ]; then
+    kill -KILL -- "-$wpid" 2>/dev/null
+else
+    kill -KILL "$apid" "$wpid" 2>/dev/null
+fi
+for _ in $(seq 1 20); do
+    kill -0 "$wpid" 2>/dev/null || break
+    sleep 0.05
+done
+rm -f "$PIDF"
+echo "killed:$id"

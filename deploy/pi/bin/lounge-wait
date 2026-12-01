@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# lounge-wait — block until the running Lounge Shell app (if any) has exited.
+set -u
+
+RUNDIR="${LOUNGE_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
+LOCK="$RUNDIR/lounge.lock"
+
+[ -e "$LOCK" ] || exit 0
+exec 9<>"$LOCK"
+flock 9
+exit 0

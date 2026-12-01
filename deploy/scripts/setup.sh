@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# One-time Raspberry Pi setup: packages, system files, autologin, labwc on tty1.
+set -euo pipefail
+. "$(dirname "$0")/lib.sh"
+
+# Package names target Raspberry Pi OS Trixie (Debian 13). [VERIFY-PI]
+PACKAGES=(
+    # session and apps
+    labwc wlr-randr vlc chromium grim jq rsync libinput-tools
+    # Quickshell build
+    git cmake ninja-build pkg-config ccache spirv-tools
+    qt6-base-dev qt6-base-private-dev
+    qt6-declarative-dev qt6-declarative-private-dev
+    qt6-wayland-dev qt6-wayland-private-dev
+    qt6-shadertools-dev qt6-svg-dev
+    libwayland-dev wayland-protocols
+    libcli11-dev libjemalloc-dev
+    libdrm-dev libgbm-dev libpipewire-0.3-dev libpam0g-dev libpolkit-agent-1-dev libglib2.0-dev
+)
+
+info "installing packages on $PI (sudo password may be asked)"
+pi_tty "sudo apt-get update && sudo apt-get install -y --no-install-recommends ${PACKAGES[*]}"
+
+info "deploying system files"
+"$(dirname "$0")/system.sh"
+
+info "enabling console autologin (raspi-config B2)"
+pi_tty 'sudo raspi-config nonint do_boot_behaviour B2'
+
+info "adding labwc start to ~/.bash_profile (idempotent)"
+pi_put "$DEPLOY_DIR/pi/profile/bash_profile.snippet" "$PI:/tmp/lounge-profile.snippet"
+pi_run 'touch ~/.bash_profile
+if ! grep -q "lounge-shell: start labwc" ~/.bash_profile; then
+    # Keep ~/.profile semantics (bash ignores it when .bash_profile exists).
+    if ! grep -q "\.profile" ~/.bash_profile && [ -f ~/.profile ]; then
+        echo "[ -f ~/.profile ] && . ~/.profile" >> ~/.bash_profile
+    fi
+    cat /tmp/lounge-profile.snippet >> ~/.bash_profile
+    echo "added"
+else
+    echo "already present"
+fi
+rm -f /tmp/lounge-profile.snippet'
+
+ok "setup done. Next: make build-qs, make sync, then reboot the Pi (sudo reboot)"

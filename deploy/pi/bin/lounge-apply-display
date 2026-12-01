@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# lounge-apply-display               apply mode + scale from settings.json
+# lounge-apply-display <mode> <scale> apply the given values (settings untouched)
+# lounge-apply-display --list        list available modes (WxH@R, one per line)
+#
+# Exit 2 when wlr-randr or an enabled output is not available.
+set -u
+
+SETTINGS="${LOUNGE_SETTINGS:-$HOME/.config/lounge/settings.json}"
+DEFAULT_MODE="3840x2160@30"
+DEFAULT_SCALE="2"
+
+die() { echo "lounge-apply-display: $*" >&2; exit "${2:-1}"; }
+
+command -v wlr-randr >/dev/null 2>&1 || die "wlr-randr not found" 2
+
+# Print "<output>\t<width>\t<height>\t<refresh>" for every mode of the first
+# enabled output (refresh as printed by wlr-randr, in Hz).
+modes_table() {
+    local json
+    if json=$(wlr-randr --json 2>/dev/null) && [ -n "$json" ] && command -v jq >/dev/null 2>&1; then
+        jq -r '[.[] | select(.enabled)][0] as $o | select($o != null)
+               | $o.modes[] | [$o.name, .width, .height, .refresh] | @tsv' <<<"$json"
+        return
+    fi
+    wlr-randr 2>/dev/null | awk '
+        function flush() {
+            if (!done && enabled && n) { for (i = 0; i < n; i++) print line[i]; done = 1 }
+        }
+        done { exit }
+        /^[^ \t]/ { flush(); out = $1; enabled = 0; inmodes = 0; n = 0; next }
+        /^[ \t]+Enabled:/ { enabled = ($2 == "yes"); inmodes = 0; next }
+        /^[ \t]+Modes:/ { inmodes = 1; next }
+        inmodes && /^[ \t]+[0-9]+x[0-9]+ px/ {
+            split($1, wh, "x")
+            line[n++] = out "\t" wh[1] "\t" wh[2] "\t" $3
+            next
+        }
+        /^[ \t]+[A-Za-z ]+:/ { inmodes = 0 }
+        END { flush() }
+    '
+}
+
+list_modes() {
+    modes_table | awk -F'\t' '{ printf "%d\t%d\t%d\n", $2, $3, $4 + 0.5 }' \
+        | sort -t$'\t' -k1,1nr -k2,2nr -k3,3nr -u \
+        | awk -F'\t' '{ print $1 "x" $2 "@" $3 }'
+}
+
+if [ "${1:-}" = "--list" ]; then
+    out=$(list_modes)
+    [ -n "$out" ] || die "no enabled output" 2
+    echo "$out"
+    exit 0
+fi
+
+if [ $# -ge 2 ]; then
+    mode="$1"
+    scale="$2"
+elif [ $# -eq 0 ]; then
+    mode=""; scale=""
+    if [ -r "$SETTINGS" ] && command -v jq >/dev/null 2>&1; then
+        mode=$(jq -r '.display.mode // empty' "$SETTINGS" 2>/dev/null)
+        scale=$(jq -r '.display.scale // empty' "$SETTINGS" 2>/dev/null)
+    fi
+    mode="${mode:-$DEFAULT_MODE}"
+    scale="${scale:-$DEFAULT_SCALE}"
+else
+    die "usage: lounge-apply-display [--list | <mode> <scale>]" 2
+fi
+
+mode="${mode%Hz}"
+[[ "$mode" =~ ^([0-9]+)x([0-9]+)(@([0-9.]+))?$ ]] || die "invalid mode '$mode'" 2
+want_w="${BASH_REMATCH[1]}"
+want_h="${BASH_REMATCH[2]}"
+want_r="${BASH_REMATCH[4]:-0}"
+[[ "$scale" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "invalid scale '$scale'" 2
+
+table=$(modes_table)
+[ -n "$table" ] || die "no enabled output" 2
+output=$(head -n1 <<<"$table" | cut -f1)
+
+# Closest refresh rate among modes with the requested resolution.
+best=$(awk -F'\t' -v w="$want_w" -v h="$want_h" -v r="$want_r" '
+    $2 == w && $3 == h {
+        d = $4 - r; if (d < 0) d = -d
+        if (r == 0) d = -$4          # no rate requested: highest rate wins
+        if (!found || d < bd) { bd = d; br = $4; found = 1 }
+    }
+    END { if (found) print br }' <<<"$table")
+[ -n "$best" ] || die "mode ${want_w}x${want_h} not offered by $output" 3
+
+echo "lounge-apply-display: $output ${want_w}x${want_h}@${best}Hz scale $scale"
+exec wlr-randr --output "$output" --mode "${want_w}x${want_h}@${best}Hz" --scale "$scale"

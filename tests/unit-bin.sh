@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# Unit tests for deploy/pi/bin helper scripts. Runs locally, no GUI needed.
+set -u
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=tests/lib.sh
+. "$ROOT/tests/lib.sh"
+
+TMP="$(mktemp -d)"
+export LOUNGE_RUNTIME_DIR="$TMP/run"
+export LOUNGE_SETTINGS="$TMP/settings.json"
+FAKEBIN="$TMP/fakebin"
+mkdir -p "$LOUNGE_RUNTIME_DIR" "$FAKEBIN"
+export PATH="$ROOT/deploy/pi/bin:$PATH"
+
+cleanup() {
+    lounge-stop 1 >/dev/null 2>&1
+    rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+PIDF="$LOUNGE_RUNTIME_DIR/lounge.pid"
+is_idle() { [ "$(lounge-status)" = "idle" ]; }
+
+# ---------------------------------------------------------------------------
+section "lounge-status / lounge-stop when idle"
+assert_eq "idle" "$(lounge-status)" "status is idle without PID file"
+assert_eq "idle" "$(lounge-stop)" "stop prints idle without PID file"
+echo "999999 999999 ghost" >"$PIDF"
+assert_eq "idle" "$(lounge-status)" "status is idle with a stale PID file"
+assert_true "stale PID file removed" test ! -e "$PIDF"
+
+# ---------------------------------------------------------------------------
+section "lounge-run usage"
+lounge-run >/dev/null 2>&1; assert_eq 2 $? "no args → exit 2"
+lounge-run onlyid >/dev/null 2>&1; assert_eq 2 $? "id without command → exit 2"
+
+# ---------------------------------------------------------------------------
+section "lounge-run foreground: exit code and PID file"
+lounge-run t1 sh -c 'exit 7'; assert_eq 7 $? "returns the app exit code"
+assert_true "PID file removed after exit" test ! -e "$PIDF"
+lounge-run t1 /nonexistent/binary 2>/dev/null; assert_eq 127 $? "missing command → 127"
+
+lounge-run fg sleep 5 &
+fgpid=$!
+wait_for 2 test -s "$PIDF"
+read -r w a i <"$PIDF"
+assert_eq "$fgpid" "$w" "PID file holds the wrapper pid"
+assert_eq "fg" "$i" "PID file holds the app id"
+assert_true "app pid alive" kill -0 "$a"
+assert_eq "running:fg" "$(lounge-status)" "status reports running:fg"
+
+lounge-run second sleep 1; assert_eq 99 $? "second instance → exit 99"
+lounge-run --detach second sleep 1; assert_eq 99 $? "second detached instance → exit 99"
+
+kill -TERM "$fgpid"
+wait "$fgpid"; rc=$?
+assert_eq 143 "$rc" "SIGTERM is forwarded to the app (exit 143)"
+assert_true "app process gone" bash -c "! kill -0 $a 2>/dev/null"
+assert_true "idle after TERM" is_idle
+
+# ---------------------------------------------------------------------------
+section "lounge-run --detach + lounge-wait + lounge-stop"
+start=$(date +%s.%N)
+lounge-run --detach det sleep 30; rc=$?
+assert_eq 0 "$rc" "detach returns 0 when started"
+assert_eq "running:det" "$(lounge-status)" "status running:det"
+read -r w a i <"$PIDF"
+pgid=$(ps -o pgid= -p "$w" | tr -d ' ')
+assert_eq "$w" "$pgid" "detached wrapper leads its own process group"
+
+( lounge-wait; echo done >"$TMP/waited" ) &
+waiter=$!
+sleep 0.3
+assert_true "lounge-wait blocks while app runs" test ! -e "$TMP/waited"
+out=$(lounge-stop)
+assert_eq "stopped:det" "$out" "lounge-stop stops gracefully"
+wait_for 2 test -e "$TMP/waited"
+assert_true "lounge-wait returns after stop" test -e "$TMP/waited"
+wait "$waiter" 2>/dev/null
+assert_true "idle after stop" is_idle
+el=$(awk -v s="$start" -v e="$(date +%s.%N)" 'BEGIN { print (e - s < 5) ? "fast" : "slow" }')
+assert_eq "fast" "$el" "detach/stop cycle is fast"
+
+lounge-run --detach quick true; rc=$?
+assert_eq 0 "$rc" "detach of an instantly finishing app → 0"
+wait_for 2 is_idle
+assert_true "idle after instant app" is_idle
+lounge-run --detach bad /nonexistent/binary; rc=$?
+assert_eq 127 "$rc" "detach of a missing command → 127"
+assert_true "idle after failed start" is_idle
+
+assert_true "lounge-wait returns at once when idle" timeout 2 lounge-wait
+
+# ---------------------------------------------------------------------------
+section "lounge-stop escalation (app ignores SIGTERM)"
+cat >"$FAKEBIN/stubborn" <<'EOF'
+#!/usr/bin/env bash
+trap '' TERM
+sleep 30 &
+wait $!
+EOF
+chmod +x "$FAKEBIN/stubborn"
+lounge-run --detach stub "$FAKEBIN/stubborn"
+read -r w a i <"$PIDF"
+out=$(lounge-stop 0.5)
+assert_eq "killed:stub" "$out" "stop escalates to SIGKILL"
+assert_true "app killed" bash -c "! kill -0 $a 2>/dev/null"
+assert_true "idle after kill" is_idle
+lounge-run --detach after sleep 1; rc=$?
+assert_eq 0 "$rc" "lock is free again after kill"
+lounge-stop >/dev/null
+
+# ---------------------------------------------------------------------------
+section "lounge-run handles arguments with spaces and unicode"
+lounge-run args sh -c 'printf "%s|" "$@" >"$0"' "$TMP/args.out" "a b" "zażółć gęślą.mkv"
+assert_eq "a b|zażółć gęślą.mkv|" "$(cat "$TMP/args.out")" "argv passed unchanged"
+
+# ---------------------------------------------------------------------------
+section "lounge-apply-display"
+cat >"$FAKEBIN/wlr-randr" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = "--json" ]; then
+    [ "${FAKE_WLR_FORMAT:-json}" = json ] || exit 1
+    cat <<'J'
+[{"name":"HDMI-A-2","enabled":false,"modes":[{"width":1280,"height":720,"refresh":60.0}]},
+ {"name":"HDMI-A-1","enabled":true,"scale":2.0,"modes":[
+   {"width":3840,"height":2160,"refresh":60.0,"preferred":true,"current":false},
+   {"width":3840,"height":2160,"refresh":29.97,"preferred":false,"current":true},
+   {"width":3840,"height":2160,"refresh":30.0,"preferred":false,"current":false},
+   {"width":1920,"height":1080,"refresh":60.0,"preferred":false,"current":false},
+   {"width":1920,"height":1080,"refresh":59.94,"preferred":false,"current":false}]}]
+J
+    exit 0
+fi
+if [ $# -eq 0 ]; then
+    cat <<'T'
+HDMI-A-2 "Disabled output"
+  Enabled: no
+  Modes:
+    1280x720 px, 60.000000 Hz
+HDMI-A-1 "Samsung Electric Company SAMSUNG (HDMI-A-1)"
+  Make: Samsung Electric Company
+  Enabled: yes
+  Modes:
+    3840x2160 px, 60.000000 Hz (preferred)
+    3840x2160 px, 29.970000 Hz (current)
+    3840x2160 px, 30.000000 Hz
+    1920x1080 px, 60.000000 Hz
+  Position: 0,0
+  Transform: normal
+  Scale: 2.000000
+T
+    exit 0
+fi
+echo "$*" >>"$FAKE_WLR_LOG"
+EOF
+chmod +x "$FAKEBIN/wlr-randr"
+export FAKE_WLR_LOG="$TMP/wlr.log"
+PATH="$FAKEBIN:$PATH"
+
+for fmt in json text; do
+    export FAKE_WLR_FORMAT=$fmt
+    list=$(lounge-apply-display --list | tr '\n' ' ')
+    assert_eq "3840x2160@60 3840x2160@30 1920x1080@60 " "$list" "--list ($fmt): sorted, rounded, de-duplicated, enabled output only"
+
+    : >"$FAKE_WLR_LOG"
+    rm -f "$LOUNGE_SETTINGS"
+    lounge-apply-display >/dev/null
+    assert_match "^--output HDMI-A-1 --mode 3840x2160@30(\.0+)?Hz --scale 2$" "$(cat "$FAKE_WLR_LOG")" "defaults ($fmt): 4K@30 (not 29.97), scale 2"
+
+    : >"$FAKE_WLR_LOG"
+    echo '{"display":{"mode":"1920x1080@60","scale":1.5}}' >"$LOUNGE_SETTINGS"
+    lounge-apply-display >/dev/null
+    assert_match "^--output HDMI-A-1 --mode 1920x1080@60(\.0+)?Hz --scale 1.5$" "$(cat "$FAKE_WLR_LOG")" "settings.json ($fmt)"
+
+    : >"$FAKE_WLR_LOG"
+    lounge-apply-display 3840x2160@60Hz 2 >/dev/null
+    assert_match "^--output HDMI-A-1 --mode 3840x2160@60(\.0+)?Hz --scale 2$" "$(cat "$FAKE_WLR_LOG")" "explicit args with Hz suffix ($fmt)"
+done
+
+: >"$FAKE_WLR_LOG"
+lounge-apply-display 3840x2160@59 2 >/dev/null
+assert_match "@60(\.0+)?Hz" "$(cat "$FAKE_WLR_LOG")" "closest refresh rate is chosen"
+lounge-apply-display 1024x768@60 1 >/dev/null 2>&1; assert_eq 3 $? "unknown resolution → exit 3"
+lounge-apply-display bogus 1 >/dev/null 2>&1; assert_eq 2 $? "invalid mode → exit 2"
+NOFAKE="${PATH#"$FAKEBIN:"}"
+PATH="$NOFAKE" lounge-apply-display --list >/dev/null 2>&1
+rc=$?
+if PATH="$NOFAKE" command -v wlr-randr >/dev/null 2>&1; then pass "real wlr-randr present (skip missing check)"; else assert_eq 2 "$rc" "missing wlr-randr → exit 2"; fi
+
+# ---------------------------------------------------------------------------
+section "lounge-info"
+info=$(lounge-info)
+assert_match "hostname=." "$info" "prints hostname"
+assert_match "ip=" "$info" "prints ip"
+assert_match "quickshell=" "$info" "prints quickshell version"
+
+summary

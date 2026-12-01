@@ -1,0 +1,7 @@
+
+# >>> lounge-shell: start labwc on tty1 >>>
+export PATH="$HOME/.local/bin:$PATH"
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${SSH_CONNECTION:-}" ] && [ "$(tty)" = "/dev/tty1" ]; then
+    exec labwc
+fi
+# <<< lounge-shell: start labwc on tty1 <<<

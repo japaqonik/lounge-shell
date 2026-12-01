@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# lounge-run [--detach] <id> <command...>
+#
+# Runs one application under the Lounge Shell single-instance lock.
+#   exit 99  lock busy (another app is running)
+#   exit 2   usage error
+#   --detach start a detached wrapper in its own session and return as soon as
+#            the app is running (0), or the app's exit code if it died at once.
+# Otherwise the wrapper waits for the app and returns its exit code.
+set -u
+
+RUNDIR="${LOUNGE_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
+LOCK="$RUNDIR/lounge.lock"
+PIDF="$RUNDIR/lounge.pid"
+
+usage() {
+    echo "usage: lounge-run [--detach] <id> <command...>" >&2
+    exit 2
+}
+
+detach=0
+if [ "${1:-}" = "--detach" ]; then
+    detach=1
+    shift
+fi
+[ $# -ge 2 ] || usage
+id="$1"
+shift
+case "$id" in
+    *[[:space:]]*|"") echo "lounge-run: invalid id '$id'" >&2; exit 2 ;;
+esac
+
+mkdir -p "$RUNDIR"
+
+if [ "$detach" = 1 ]; then
+    # Pre-check the lock and clear a stale PID file while holding it.
+    exec 9>"$LOCK"
+    if ! flock -n 9; then
+        exit 99
+    fi
+    rm -f "$PIDF"
+    exec 9>&-
+
+    setsid "$0" "$id" "$@" </dev/null >>"${LOUNGE_LOG:-/dev/null}" 2>&1 &
+    child=$!
+
+    # Wait (max ~3 s) until the detached wrapper has written its PID file.
+    for _ in $(seq 1 60); do
+        if [ -s "$PIDF" ]; then
+            read -r _wpid _apid pid_id <"$PIDF" 2>/dev/null || true
+            if [ "${pid_id:-}" = "$id" ]; then
+                exit 0
+            fi
+        fi
+        if ! kill -0 "$child" 2>/dev/null; then
+            wait "$child"
+            exit $?
+        fi
+        sleep 0.05
+    done
+    # Still alive but no PID file yet: treat as started if it holds the lock.
+    if kill -0 "$child" 2>/dev/null; then
+        exit 0
+    fi
+    wait "$child"
+    exit $?
+fi
+
+# --- wrapper -----------------------------------------------------------------
+exec 9>"$LOCK"
+if ! flock -n 9; then
+    exit 99
+fi
+
+# The app must not inherit the lock fd (a stray child must never keep it).
+"$@" 9>&- &
+app=$!
+
+echo "$$ $app $id" >"$PIDF.tmp.$$" && mv -f "$PIDF.tmp.$$" "$PIDF"
+
+forward() {
+    kill -TERM "$app" 2>/dev/null
+}
+trap forward TERM INT HUP
+
+wait "$app"
+rc=$?
+# A trapped signal makes `wait` return early: wait again until the app is gone.
+while kill -0 "$app" 2>/dev/null; do
+    wait "$app"
+    rc=$?
+done
+
+rm -f "$PIDF"
+exit "$rc"

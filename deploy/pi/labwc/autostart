@@ -1,0 +1,11 @@
+# labwc autostart for Lounge Shell (runs once per session, via sh).
+
+# Make the Wayland session visible to systemd --user services.
+systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+
+# Output mode and scale from ~/.config/lounge/settings.json.
+"$HOME/.local/bin/lounge-apply-display"
+
+# Start (or restart) the launcher.
+systemctl --user restart lounge.service

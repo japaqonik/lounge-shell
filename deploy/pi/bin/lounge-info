@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# lounge-info — key=value system information for Settings → About.
+set -u
+
+host=$(cat /proc/sys/kernel/hostname 2>/dev/null || hostname 2>/dev/null || echo "?")
+ip=$(ip -4 -o addr show scope global 2>/dev/null | awk '{ split($4, a, "/"); print a[1]; exit }')
+qs=$(quickshell --version 2>/dev/null | head -n1)
+rev=$(cat "$HOME/.lounge-quickshell.rev" 2>/dev/null)
+
+echo "hostname=$host"
+echo "ip=${ip:-none}"
+echo "quickshell=${qs:-unknown}"
+echo "qs_rev=${rev:-}"

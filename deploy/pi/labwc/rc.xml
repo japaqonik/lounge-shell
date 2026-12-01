@@ -1,0 +1,55 @@
+<?xml version="1.0"?>
+<!--
+  labwc configuration for Lounge Shell.
+  [VERIFY-PI] syntax against `man labwc-config` of the installed labwc version.
+-->
+<labwc_config>
+
+  <core>
+    <decoration>client</decoration>
+    <gap>0</gap>
+  </core>
+
+  <theme>
+    <titlebar><layout></layout></titlebar>
+    <cornerRadius>0</cornerRadius>
+  </theme>
+
+  <focus>
+    <followMouse>no</followMouse>
+    <raiseOnFocus>yes</raiseOnFocus>
+  </focus>
+
+  <!-- No desktop menus or window switcher on a TV. -->
+  <keyboard>
+    <default />
+    <!-- Home on the remote: stop the running app / go to the main menu. -->
+    <keybind key="XF86HomePage">
+      <action name="Execute" command="quickshell -c lounge ipc call app home" />
+    </keybind>
+    <!-- Emergency: stop the app without the launcher. -->
+    <keybind key="A-Home">
+      <action name="Execute" command="sh -c '$HOME/.local/bin/lounge-stop'" />
+    </keybind>
+    <keybind key="A-F4">
+      <action name="Close" />
+    </keybind>
+  </keyboard>
+
+  <mouse>
+    <default />
+    <!-- Disable the root menu on desktop clicks. -->
+    <context name="Root">
+      <mousebind button="Left" action="Press"><action name="None" /></mousebind>
+      <mousebind button="Right" action="Press"><action name="None" /></mousebind>
+      <mousebind button="Middle" action="Press"><action name="None" /></mousebind>
+    </context>
+  </mouse>
+
+  <windowRules>
+    <windowRule identifier="*" serverDecoration="no">
+      <action name="Maximize" />
+    </windowRule>
+  </windowRules>
+
+</labwc_config>

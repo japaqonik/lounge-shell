@@ -1,0 +1,7 @@
+deploy/pi.env
+.local/
+shot-*.png
+*.qmlc
+.qmlls.ini
+*~
+.*.swp

@@ -1,0 +1,16 @@
+[Unit]
+Description=Lounge Shell launcher (Quickshell)
+PartOf=graphical-session.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/quickshell -c lounge
+Environment=QT_QPA_PLATFORM=wayland
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LOUNGE_LOG=%t/lounge-app.log
+Restart=always
+RestartSec=1
+KillMode=control-group
+
+# Not enabled: labwc's autostart starts it once WAYLAND_DISPLAY is imported.

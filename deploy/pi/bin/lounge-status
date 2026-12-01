@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# lounge-status — prints "idle" or "running:<id>"; removes a stale PID file.
+set -u
+
+RUNDIR="${LOUNGE_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
+PIDF="$RUNDIR/lounge.pid"
+
+if [ -r "$PIDF" ] && read -r wpid _apid id <"$PIDF" 2>/dev/null \
+        && [ -n "${wpid:-}" ] && kill -0 "$wpid" 2>/dev/null; then
+    echo "running:$id"
+else
+    rm -f "$PIDF" 2>/dev/null
+    echo "idle"
+fi
