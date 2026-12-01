@@ -1,0 +1,251 @@
+//@ pragma UseQApplication
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs
+import "KeyMap.js" as KeyMap
+
+// Lounge Shell entry point: one full-screen window, view switching, a single
+// key dispatch point, global overlays (running app, toasts) and the dev IPC.
+ShellRoot {
+    id: shellRoot
+
+    FloatingWindow {
+        id: win
+
+        title: "Lounge Shell"
+        visible: true
+        color: Theme.background
+        implicitWidth: 1920
+        implicitHeight: 1080
+        maximized: true
+        fullscreen: Config.ui.fullscreen === true
+
+        onHeightChanged: Theme.windowHeight = height
+        Component.onCompleted: Theme.windowHeight = height
+
+        Item {
+            id: root
+            anchors.fill: parent
+            focus: true
+
+            PersistentProperties {
+                id: st
+                reloadableId: "shellState"
+                property string view: "menu"   // menu | files | settings
+            }
+
+            function showView(v) {
+                st.view = v;
+                if (v === "files")
+                    files.open();
+                else if (v === "settings")
+                    settings.open();
+                root.forceActiveFocus();
+            }
+
+            function goHome() {
+                if (power.visible)
+                    power.choose(0);
+                settings.cancelAll();
+                st.view = "menu";
+                root.forceActiveFocus();
+            }
+
+            function activeView() {
+                return st.view === "files" ? files : st.view === "settings" ? settings : menu;
+            }
+
+            // Returns true when the action was consumed.
+            function dispatch(a) {
+                if (KeyMap.actions.indexOf(a) < 0)
+                    return false;
+                if (a === "home") {
+                    AppRunner.home();
+                    return true;
+                }
+                // While an app runs (or starts), the launcher stays passive.
+                if (AppRunner.busy)
+                    return true;
+                if (a === "accept" && Date.now() - AppRunner.lastFinishedAt < (Config.input.debounceMs || 0))
+                    return true;
+                if (power.visible)
+                    return power.handleAction(a);
+                return activeView().handleAction(a);
+            }
+
+            Keys.onPressed: event => {
+                const a = KeyMap.actionFor(Qt, Config.keys, event.key, event.modifiers);
+                if (a !== "")
+                    event.accepted = root.dispatch(a);
+            }
+
+            // Solid background (also makes dev screenshots match the screen).
+            Rectangle {
+                anchors.fill: parent
+                color: Theme.background
+            }
+
+            // Optional background image.
+            Image {
+                anchors.fill: parent
+                visible: source !== ""
+                source: Config.ui.background ? "file://" + Config.ui.background : ""
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+            }
+
+            MainMenu {
+                id: menu
+                anchors.fill: parent
+                visible: st.view === "menu"
+                onOpenView: v => root.showView(v)
+                onLaunchApp: id => AppRunner.launchById(id, "")
+                onOpenSettings: root.showView("settings")
+                onOpenPower: power.open()
+            }
+
+            FileBrowser {
+                id: files
+                anchors.fill: parent
+                visible: st.view === "files"
+                onExitRequested: root.showView("menu")
+            }
+
+            SettingsView {
+                id: settings
+                anchors.fill: parent
+                visible: st.view === "settings"
+                onExitRequested: root.showView("menu")
+                onMessage: text => toast.show(text)
+            }
+
+            PowerDialog {
+                id: power
+            }
+
+            // Shown while an app is starting/running (normally covered by its window).
+            Rectangle {
+                id: runningOverlay
+                anchors.fill: parent
+                visible: AppRunner.busy
+                color: Theme.scrim
+                z: 50
+
+                MouseArea { anchors.fill: parent; hoverEnabled: true }
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: Theme.spacing
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: (AppRunner.phase === "starting" ? "Starting " : "Running: ") + appLabel(AppRunner.currentApp)
+                        color: Theme.text
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontLarge
+
+                        function appLabel(id) {
+                            if (id === "vlc") return "video player";
+                            const app = AppRunner.findApp(id);
+                            return app ? app.label : id;
+                        }
+                    }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: "Press Home to close"
+                        color: Theme.textDim
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontNormal
+                    }
+                }
+            }
+
+            // Toast at the bottom for short messages and errors.
+            Rectangle {
+                id: toast
+                property string text: ""
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: Theme.margin * 2
+                width: Math.min(parent.width - 2 * Theme.margin, toastText.implicitWidth + 2 * Theme.spacing)
+                height: toastText.implicitHeight + Theme.spacing
+                radius: Theme.radius
+                color: Theme.surfaceHigh
+                border.width: Math.max(1, Theme.border / 2)
+                border.color: Theme.accent
+                opacity: 0
+                visible: opacity > 0
+                z: 200
+
+                function show(t) {
+                    text = t;
+                    opacity = 1;
+                    toastTimer.restart();
+                }
+
+                Behavior on opacity { NumberAnimation { duration: 200 } }
+                Timer { id: toastTimer; interval: 4000; onTriggered: toast.opacity = 0 }
+
+                Text {
+                    id: toastText
+                    anchors.centerIn: parent
+                    width: Math.min(implicitWidth, toast.parent.width - 4 * Theme.margin)
+                    text: toast.text
+                    color: Theme.text
+                    elide: Text.ElideRight
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontNormal
+                }
+            }
+
+            Connections {
+                target: AppRunner
+                function onGoHome() {
+                    root.goHome();
+                }
+                function onFinished(appId, code) {
+                    root.forceActiveFocus();
+                }
+                function onFailed(appId, reason) {
+                    toast.show("Could not start " + appId + ": " + reason);
+                    root.forceActiveFocus();
+                }
+            }
+
+            Component.onCompleted: {
+                if (st.view === "files")
+                    files.open();
+                forceActiveFocus();
+            }
+        }
+    }
+
+    // Development-only remote control (LOUNGE_DEV=1): scripted UI tests.
+    IpcHandler {
+        target: "dev"
+        enabled: Config.devMode
+
+        function action(name: string): string {
+            return root.dispatch(name) ? "ok" : "ignored";
+        }
+        function state(): string {
+            return JSON.stringify({
+                view: st.view,
+                app: AppRunner.currentApp,
+                phase: AppRunner.phase,
+                power: power.visible,
+                powerIndex: power.buttonIndex,
+                powerLast: power.lastAction,
+                toast: toast.opacity > 0 ? toast.text : "",
+                accent: String(Theme.accent),
+                fontScale: Theme.fontScale,
+                menu: menu.stateInfo(),
+                files: files.stateInfo(),
+                settings: settings.stateInfo()
+            });
+        }
+        function shot(path: string): bool {
+            return root.grabToImage(result => result.saveToFile(path));
+        }
+    }
+}

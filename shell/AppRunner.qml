@@ -1,0 +1,167 @@
+pragma Singleton
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+// Runs one external application at a time through the lounge-* helpers.
+//
+//   idle ──launch──► starting ──lounge-run ok──► running ──lounge-wait returns──► idle
+//
+// Apps are started detached (lounge-run --detach) so a hot reload or launcher
+// crash never kills them; a new generation adopts the state via lounge-status.
+Singleton {
+    id: root
+
+    property string currentApp: ""
+    property string phase: "idle"          // idle | starting | running
+    readonly property bool busy: currentApp !== ""
+    property real lastFinishedAt: 0
+    property bool _stopRequested: false
+
+    signal finished(string appId, int exitCode)
+    signal failed(string appId, string reason)
+    signal goHome()
+
+    function findApp(appId) {
+        const apps = Config.apps || [];
+        for (let i = 0; i < apps.length; i++)
+            if (apps[i].id === appId)
+                return apps[i];
+        return null;
+    }
+
+    // Builds the argument vector for an app id; null when unknown.
+    function argvFor(appId, arg) {
+        const a = (arg === undefined || arg === null) ? "" : String(arg);
+        if (appId === "fake")
+            return Config.dev.fakeApps ? ["sleep", a !== "" ? a : "30"] : null;
+        if (appId === "vlc")
+            return a !== "" ? Config.video.player.concat([a]) : null;
+        const app = findApp(appId);
+        if (!app || !app.cmd || app.cmd.length === 0)
+            return null;
+        let extra;
+        if (a !== "")
+            extra = [a];
+        else if (app.args && app.args.length > 0)
+            extra = app.args;
+        else if (app.useStartUrl)
+            extra = [Config.browser.startUrl];
+        else
+            extra = [];
+        return app.cmd.concat(extra);
+    }
+
+    function launch(appId, argv) {
+        if (busy || !argv || argv.length === 0)
+            return false;
+        currentApp = appId;
+        phase = "starting";
+        _stopRequested = false;
+        starter.command = ["lounge-run", "--detach", appId].concat(argv);
+        starter.running = true;
+        return true;
+    }
+
+    function launchById(appId, arg) {
+        if (busy)
+            return false;
+        const argv = argvFor(appId, arg);
+        if (!argv) {
+            failed(appId, "Unknown application");
+            return false;
+        }
+        return launch(appId, argv);
+    }
+
+    // Home: stop the running app, or ask the launcher to show the main menu.
+    function home() {
+        if (!busy) {
+            goHome();
+        } else if (phase === "starting") {
+            _stopRequested = true;
+        } else {
+            stopper.running = true;
+        }
+    }
+
+    function _finish(code) {
+        const app = currentApp;
+        currentApp = "";
+        phase = "idle";
+        lastFinishedAt = Date.now();
+        if (app !== "")
+            finished(app, code);
+    }
+
+    function _adopt(appId) {
+        currentApp = appId;
+        phase = "running";
+        waiter.running = true;
+    }
+
+    Process {
+        id: starter
+        stderr: StdioCollector { id: starterErr }
+        onExited: code => {
+            if (code === 0) {
+                root.phase = "running";
+                waiter.running = true;
+                if (root._stopRequested)
+                    stopper.running = true;
+            } else if (code === 99) {
+                // Someone else holds the lock (e.g. started before a restart).
+                root.currentApp = "";
+                root.phase = "idle";
+                statusProc.running = true;
+            } else {
+                const app = root.currentApp;
+                root.currentApp = "";
+                root.phase = "idle";
+                root.lastFinishedAt = Date.now();
+                const reason = code === 127 ? "Command not found" : ("Exited with code " + code);
+                console.warn("lounge: " + app + " failed to start: " + reason + " " + starterErr.text.trim());
+                root.failed(app, reason);
+            }
+        }
+    }
+
+    Process {
+        id: waiter
+        command: ["lounge-wait"]
+        onExited: root._finish(0)
+    }
+
+    Process {
+        id: stopper
+        command: ["lounge-stop"]
+    }
+
+    Process {
+        id: statusProc
+        command: ["lounge-status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const s = text.trim();
+                if (s.startsWith("running:") && !root.busy)
+                    root._adopt(s.substring(8));
+            }
+        }
+    }
+
+    Component.onCompleted: statusProc.running = true
+
+    IpcHandler {
+        target: "app"
+
+        function home(): void {
+            root.home();
+        }
+        function status(): string {
+            return root.busy ? "running:" + root.currentApp : "idle";
+        }
+        function launch(appId: string, arg: string): bool {
+            return root.launchById(appId, arg);
+        }
+    }
+}

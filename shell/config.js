@@ -1,0 +1,118 @@
+.pragma library
+// Lounge Shell default configuration.
+//
+// Every value can be overridden in ~/.config/lounge/settings.json (objects are
+// deep-merged, arrays are replaced). "~", "$HOME" and "$USER" are expanded in
+// paths and commands. No shell is involved: commands are argument vectors.
+
+// Large tiles on the main menu. A tile either opens a launcher view
+// ("view": "files") or starts an application ("cmd" + optional "args").
+// For the browser, the start page from settings is appended unless "args" is set.
+var apps = [
+    {
+        id: "browser",
+        label: "Browser",
+        icon: "globe",
+        cmd: ["chromium", "--kiosk", "--ozone-platform=wayland",
+              "--user-data-dir=$HOME/.config/lounge/chromium",
+              "--no-first-run", "--disable-session-crashed-bubble",
+              "--noerrdialogs", "--password-store=basic"],
+        useStartUrl: true
+    },
+    { id: "files", label: "Files", icon: "folder", view: "files" }
+    // Example of another tile:
+    // { id: "youtube", label: "YouTube", icon: "youtube",
+    //   cmd: ["chromium", "--kiosk", "--ozone-platform=wayland",
+    //         "--user-data-dir=$HOME/.config/lounge/chromium-yt"],
+    //   args: ["https://www.youtube.com/tv"] }
+];
+
+var video = {
+    extensions: ["mkv", "mp4", "avi", "mov", "webm", "m4v", "ts", "mpg", "mpeg", "wmv"],
+    startDir: "~/Videos",
+    showHidden: false,
+    mountRoots: ["/media/$USER", "/run/media/$USER"],
+    player: ["vlc", "--fullscreen", "--play-and-exit", "--no-video-title-show",
+             "--no-qt-privacy-ask"]
+};
+
+var browser = {
+    startUrl: "https://www.youtube.com/tv",
+    startPages: [
+        { label: "YouTube TV", url: "https://www.youtube.com/tv" },
+        { label: "DuckDuckGo", url: "https://duckduckgo.com" },
+        { label: "Google", url: "https://www.google.com" },
+        { label: "Wikipedia", url: "https://www.wikipedia.org" }
+    ]
+};
+
+// Qt key names (Qt.Key_<name>). XF86 aliases such as "XF86Back",
+// "XF86HomePage" and "BackSpace" are accepted too.
+var keys = {
+    up: ["Up"],
+    down: ["Down"],
+    left: ["Left"],
+    right: ["Right"],
+    accept: ["Return", "Enter", "Space"],
+    back: ["Escape", "Backspace", "Back"],
+    pageUp: ["PageUp"],
+    pageDown: ["PageDown"],
+    home: ["HomePage"]
+};
+
+var input = {
+    debounceMs: 300          // ignore Enter this long after an app exits
+};
+
+var ui = {
+    clock: true,
+    clock24h: true,
+    layout: "row",           // "row" or "grid"
+    gridColumns: 4,
+    background: "",          // image path, empty = solid color
+    fullscreen: false        // labwc maximizes the window; true = request fullscreen
+};
+
+var theme = {
+    accent: "#4fc3f7",
+    accents: [
+        { label: "Sky", color: "#4fc3f7" },
+        { label: "Mint", color: "#4dd0a1" },
+        { label: "Amber", color: "#ffb74d" },
+        { label: "Coral", color: "#ff7a6b" },
+        { label: "Violet", color: "#b39ddb" },
+        { label: "White", color: "#eceff1" }
+    ],
+    fontScale: 1.0,
+    fontScales: [
+        { label: "Small", value: 0.85 },
+        { label: "Medium", value: 1.0 },
+        { label: "Large", value: 1.2 }
+    ],
+    background: "#101418",
+    surface: "#1c232b",
+    surfaceHigh: "#27313b",
+    text: "#f2f5f7",
+    textDim: "#93a1ad",
+    danger: "#ef5350",
+    fontFamily: "sans-serif",
+    monoFamily: "monospace"
+};
+
+var display = {
+    mode: "3840x2160@30",
+    scale: 2,
+    confirmSeconds: 15,
+    // Used when `lounge-apply-display --list` is unavailable.
+    modes: ["3840x2160@60", "3840x2160@30", "2560x1440@60", "1920x1080@60"],
+    scales: [1, 1.25, 1.5, 2]
+};
+
+var power = {
+    reboot: ["systemctl", "reboot"],
+    poweroff: ["systemctl", "poweroff"]
+};
+
+var dev = {
+    fakeApps: false          // enables the "fake" app id (sleep <arg>) for tests
+};

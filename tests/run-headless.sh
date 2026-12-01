@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# run-headless.sh <test-script> [args...]
+#
+# Starts an isolated, offscreen Lounge Shell instance in dev mode (its own copy
+# of shell/, settings, runtime dir and a fixture media tree), runs the test
+# against it and fails if the launcher logged QML errors.
+set -u
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=tests/lib.sh
+. "$ROOT/tests/lib.sh"
+
+command -v quickshell >/dev/null || { echo "quickshell not installed — skipping $1"; exit 0; }
+command -v jq >/dev/null || { echo "jq is required"; exit 1; }
+
+TMP="$(mktemp -d)"
+export LOUNGE_TEST_TMP="$TMP"
+export LOUNGE_DEV=1
+export LOUNGE_RUNTIME_DIR="$TMP/run"
+export LOUNGE_SETTINGS="$TMP/config/settings.json"
+export LOUNGE_LOG="$TMP/app.log"
+export PATH="$ROOT/deploy/pi/bin:$PATH"
+export QT_QPA_PLATFORM=offscreen
+mkdir -p "$LOUNGE_RUNTIME_DIR" "$TMP/config"
+
+# A private copy gives the instance a unique IPC identity (a `make local`
+# window running at the same time does not interfere).
+cp -r "$ROOT/shell" "$TMP/shell"
+export QS_CMD="quickshell -p $TMP/shell"
+
+# Fixture media tree.
+V="$TMP/videos"
+mkdir -p "$V/Movies" "$V/Series/Season 1" "$V/Empty" "$V/.hidden-dir" "$TMP/media/USB Stick/clips"
+touch "$V/Movies/alpha.mkv" "$V/Movies/Beta.MP4" "$V/Movies/zażółć gęślą.mkv" \
+      "$V/Series/Season 1/e01.mkv" "$V/Series/Season 1/e02.mkv" \
+      "$V/notes.txt" "$V/.secret.mkv" "$V/intro.webm" "$TMP/media/USB Stick/clips/c.avi"
+
+# Fixture settings: fake player, fixture paths, short display confirmation.
+cat >"$LOUNGE_SETTINGS" <<EOF
+{
+  "video": {
+    "startDir": "$V",
+    "mountRoots": ["$TMP/media"],
+    "player": ["sh", "-c", "sleep \${LOUNGE_FAKE_PLAY:-2}", "fake-player"]
+  },
+  "display": { "confirmSeconds": 3 },
+  "apps": [
+    { "id": "browser", "label": "Browser", "icon": "globe", "cmd": ["sleep", "60"], "useStartUrl": true },
+    { "id": "files", "label": "Files", "icon": "folder", "view": "files" }
+  ]
+}
+EOF
+
+quickshell -p "$TMP/shell" >"$TMP/qs.log" 2>&1 &
+QS_PID=$!
+
+cleanup() {
+    kill "$QS_PID" 2>/dev/null
+    wait "$QS_PID" 2>/dev/null
+    lounge-stop 1 >/dev/null 2>&1
+    if [ -n "${KEEP_TMP:-}" ]; then echo "kept $TMP"; else rm -rf "$TMP"; fi
+}
+trap cleanup EXIT
+
+ready() { $QS_CMD ipc call app status >/dev/null 2>&1; }
+if ! wait_for 15 ready; then
+    echo "launcher did not start:"; cat "$TMP/qs.log"; exit 1
+fi
+
+"$ROOT/$1" "${@:2}"
+rc=$?
+
+# QML runtime errors/warnings from our files fail the run.
+errors=$(grep -E "ERROR|TypeError|ReferenceError|qml:.*(Unable|Cannot|is not)|\.qml:[0-9]+" "$TMP/qs.log" \
+         | grep -v "built against Qt" || true)
+if [ -n "$errors" ]; then
+    echo; echo "${C_FAIL}launcher log contains errors:${C_OFF}"; echo "$errors"
+    rc=1
+fi
+exit "$rc"
