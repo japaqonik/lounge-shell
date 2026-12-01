@@ -16,6 +16,9 @@ PACKAGES=(
     libwayland-dev wayland-protocols
     libcli11-dev libjemalloc-dev
     libdrm-dev libgbm-dev libpipewire-0.3-dev libpam0g-dev libpolkit-agent-1-dev libglib2.0-dev
+    # QML runtime modules and the SVG image plugin used by the launcher
+    qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml-workerscript
+    qml6-module-qt-labs-folderlistmodel qt6-svg-plugins qt6-wayland
 )
 
 info "installing packages on $PI (sudo password may be asked)"

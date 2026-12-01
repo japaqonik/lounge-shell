@@ -1,0 +1,152 @@
+# Lounge Shell
+
+A small TV shell for a Raspberry Pi 5 and a 4K television, built on
+[Quickshell](https://quickshell.org) and labwc. You drive it from the couch
+with a USB air-mouse remote: arrow keys, Enter, Back and Home.
+
+- Main menu with large app tiles (Browser, Files) plus Settings and Power in
+  the corner.
+- A console-style file browser that plays videos in VLC.
+- Chromium in kiosk mode.
+- One app at a time. Home closes the running app and takes you back to the
+  launcher.
+- A settings screen for display mode and scale (with a 15 s confirmation),
+  start directory, browser start page, accent color and font size.
+
+The full specification is in [`.docs/lounge-spec.md`](.docs/lounge-spec.md).
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `shell/` | QML launcher, synced to `~/.config/quickshell/lounge` on the Pi |
+| `shell/config.js` | Default configuration: apps, keys, theme, paths |
+| `deploy/scripts/` | Scripts the Makefile runs on the dev machine |
+| `deploy/pi/` | Files installed on the Pi: labwc config, systemd unit, helper scripts |
+| `tests/` | Local test suite (`make check`) and the Pi IPC test |
+
+Run `make help` to list all commands.
+
+## Local development (no Pi needed)
+
+You need Quickshell (tested with 0.3.2), `jq` and, optionally, `shellcheck`.
+
+```sh
+make local     # run the launcher in a window (dev mode: fake apps, power off disabled)
+make check     # lint + unit tests + headless IPC and UI tests (screenshots in .local/shots/)
+```
+
+Dev mode (`LOUNGE_DEV=1`) keeps settings in `.local/settings.json` and
+replaces the power commands with no-ops. It also enables a `dev` IPC target:
+
+```sh
+quickshell -p shell ipc call dev action down     # up/down/left/right/accept/back/pageUp/pageDown/home
+quickshell -p shell ipc call dev state           # JSON with the current UI state
+quickshell -p shell ipc call dev shot /tmp/a.png # screenshot
+quickshell -p shell ipc call app launch fake 10  # a fake app (sleep 10)
+quickshell -p shell ipc call app home
+```
+
+## Raspberry Pi installation
+
+Requirements: Raspberry Pi OS Lite 64-bit **Trixie** with SSH enabled, and a
+user that can `sudo`.
+
+1. On the dev machine: `cp deploy/pi.env.example deploy/pi.env`, then set
+   `PI_HOST` and `PI_USER`.
+2. `make setup`: installs packages, deploys labwc, the systemd unit and the
+   helper scripts, enables console autologin, and starts labwc on tty1.
+3. `make build-qs`: builds Quickshell `QS_REF` (v0.3.2) on the Pi. This takes
+   a while. If the build runs out of memory, lower `QS_JOBS`.
+4. `make sync`, then reboot the Pi (`make ssh`, `sudo reboot`).
+5. `make smoke` and `make test` should both pass.
+
+The first run on the Pi must check every **[VERIFY-PI]** item in the spec
+(§17 lists the risks).
+
+### Daily workflow
+
+```sh
+make watch   # terminal 1: sync shell/ on every save; Quickshell hot-reloads
+make logs    # terminal 2: launcher log
+make shot    # screenshot of the TV to shot-<time>.png
+make system  # after changing deploy/pi/* (add `make session` for labwc autostart)
+```
+
+## Remote keys
+
+The default mapping is in `shell/config.js` → `keys`, using Qt key names:
+
+| Action | Keys |
+|---|---|
+| Move | `Up` `Down` `Left` `Right` |
+| Accept | `Return` `Enter` `Space` |
+| Back | `Escape` `Backspace` `Back` (XF86Back) |
+| Page | `PageUp` `PageDown` |
+| Home | `XF86HomePage`, a global labwc keybind (`deploy/pi/labwc/rc.xml`). Emergency: `Alt+Home` |
+
+To find out what your remote sends, run `make keys` and press its buttons.
+`libinput` prints the key name, e.g. `KEY_HOMEPAGE (172)`.
+
+If a button sends something else, you have two options:
+
+- **Launcher keys:** add the key's Qt name to `keys` in `config.js`, or
+  override the mapping in `~/.config/lounge/settings.json`:
+  `{"keys": {"back": ["Escape", "Back", "Menu"]}}`.
+- **Home:** change the `XF86HomePage` keybind in `rc.xml` and run
+  `make system`.
+
+To remap the key itself system-wide, use [`keyd`](https://github.com/rvaiya/keyd)
+(`sudo apt install keyd`):
+
+```ini
+# /etc/keyd/remote.conf
+[ids]
+*
+
+[main]
+# remote "home" button sends KEY_HOMEPAGE already; map e.g. the menu key to Back:
+compose = back
+```
+
+You can also use a udev hwdb entry
+(`/etc/udev/hwdb.d/90-remote.hwdb`, then `sudo systemd-hwdb update && sudo udevadm trigger`).
+
+## Configuration
+
+Changes are layered, and each layer overrides the one above it:
+
+1. `shell/config.js`: defaults, deployed with the code.
+2. `~/.config/lounge/settings.json` on the Pi: written by the Settings
+   screen, never overwritten by a deploy, reloaded live when edited. Any key
+   from `config.js` can be overridden here. Objects merge; arrays replace.
+
+Examples:
+
+```json
+{
+  "browser": { "startUrl": "https://example.org" },
+  "theme": { "accent": "#ff9800" },
+  "ui": { "layout": "grid", "background": "/home/pi/Pictures/wall.jpg" }
+}
+```
+
+To add a tile, add one entry to `apps` in `config.js`. You do not need to
+change any QML.
+
+```js
+{ id: "youtube", label: "YouTube", icon: "youtube",
+  cmd: ["chromium", "--kiosk", "--ozone-platform=wayland", "--user-data-dir=$HOME/.config/lounge/chromium-yt"],
+  args: ["https://www.youtube.com/tv"] }
+```
+
+## Troubleshooting
+
+See the table in the spec (§11.8). The most common problems:
+
+- **Home does nothing:** run `make keys` to check the key code, then check the
+  `rc.xml` syntax. `Alt+Home` stops the app as a fallback.
+- **`ipc call` connection error:** the launcher is not running. Check it with
+  `make logs` and `make restart`.
+- **Black screen after a display change:** wait 15 s and the old setting comes
+  back.

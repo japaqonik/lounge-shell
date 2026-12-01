@@ -145,26 +145,27 @@ lounge-shell/
 ├── .gitignore                   # deploy/pi.env, .local/, shot-*.png
 ├── .docs/lounge-spec.md         # this document
 ├── shell/                       # QML; synced to ~/.config/quickshell/lounge on the Pi
-│   ├── shell.qml                # entry point: window, view switching, key dispatch, overlays
-│   ├── qmldir                   # singleton registration
+│   ├── shell.qml                # entry point: window, view switching, key dispatch, overlays, dev IPC
 │   ├── VERSION                  # launcher version shown in Settings → About
-│   ├── config.js                # default configuration (apps, video, keys, ui, theme, dev)
+│   ├── config.js                # default configuration (apps, video, keys, ui, theme, dev, ...)
 │   ├── Config.qml               # singleton: config.js defaults deep-merged with settings.json
 │   ├── Settings.qml             # singleton: reads/writes ~/.config/lounge/settings.json
 │   ├── Theme.qml                # singleton: colors, fonts, sizes (derived from Config)
-│   ├── AppRunner.qml            # singleton: process state machine, lock, adoption, IPC
+│   ├── AppRunner.qml            # singleton: process state machine, lock, adoption, `app` IPC
 │   ├── KeyMap.js                # key name ↔ Qt.Key mapping, event → action
 │   ├── MainMenu.qml             # tiles + corner icons, two focus zones
 │   ├── FileBrowser.qml          # directory listing, history, position memory, pick mode
 │   ├── SettingsView.qml         # settings list and value pickers
 │   ├── PowerDialog.qml          # Cancel / Restart / Power off
 │   ├── ConfirmDisplayDialog.qml # 15 s "Keep this setting?" countdown
-│   ├── components/              # Tile, RoundIcon, ListRow, DialogButton, Icon
+│   ├── components/              # Tile, RoundIcon, DialogButton, Modal, Icon (imported as `qs.components`)
 │   └── assets/icons/*.svg       # own white SVG icons (no icon font needed on the Pi)
 ├── deploy/
 │   ├── pi.env.example           # Pi address, user, build options (copied to pi.env)
-│   ├── scripts/                 # run on the dev machine (lib.sh + one script per make target)
+│   ├── scripts/                 # run on the dev machine: lib.sh, setup.sh, build-qs.sh, sync.sh,
+│   │                            # watch.sh, system.sh, smoke.sh, test.sh, remote.sh (small commands)
 │   └── pi/                      # files installed on the Pi
+│       ├── build-quickshell.sh  # uploaded and run by `make build-qs`
 │       ├── labwc/               # autostart, rc.xml
 │       ├── systemd/             # lounge.service
 │       ├── bin/                 # lounge-run, lounge-wait, lounge-stop, lounge-status,
@@ -172,7 +173,9 @@ lounge-shell/
 │       └── profile/             # bash_profile snippet (start labwc on tty1)
 └── tests/
     ├── lib.sh                   # tiny assertion helpers (no external test framework)
+    ├── lint.sh                  # bash -n, shellcheck (optional), qmllint, rc.xml well-formedness
     ├── unit-bin.sh              # unit tests of deploy/pi/bin scripts (local, no GUI)
+    ├── run-headless.sh          # starts an isolated offscreen instance with fixtures, runs a test
     ├── ipc-lock.sh              # single-instance test over IPC (local and on the Pi)
     └── ui-local.sh              # headless UI navigation test through the dev IPC target
 ```
@@ -644,7 +647,7 @@ lists targets from `## comments`.
 
 | Target | Behaviour |
 |---|---|
-| `make setup` | One-time Pi setup over `pi_tty`: install packages (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, ccache, git, cmake, ninja-build, pkg-config, Qt6 base/declarative/wayland/svg/shadertools dev packages including the `-private-dev` variants, libwayland, wayland-protocols, spirv-tools, libinput-tools, libcli11-dev, libjemalloc-dev, libdrm/gbm dev, libpipewire dev, libpam dev, libpolkit dev). Package names target Trixie **[VERIFY-PI]**. Then `make system`, console autologin (`raspi-config nonint do_boot_behaviour B2`), and an idempotent append of the profile snippet to `~/.bash_profile` (marker comment). |
+| `make setup` | One-time Pi setup over `pi_tty`: install packages (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, ccache, git, cmake, ninja-build, pkg-config, Qt6 base/declarative/wayland/svg/shadertools dev packages including the `-private-dev` variants, libwayland, wayland-protocols, spirv-tools, libinput-tools, libcli11-dev, libjemalloc-dev, libdrm/gbm dev, libpipewire dev, libpam dev, libpolkit dev) and the QML runtime modules (`qml6-module-qtquick`, `qml6-module-qt-labs-folderlistmodel`, …) plus `qt6-svg-plugins` for the SVG icons. Package names target Trixie **[VERIFY-PI]**. Then `make system`, console autologin (`raspi-config nonint do_boot_behaviour B2`), and an idempotent append of the profile snippet to `~/.bash_profile` (marker comment). |
 | `make build-qs` | Uploads `deploy/pi/build-quickshell.sh` and runs it with a tty: clone/fetch `QS_REPO` into `~/src/quickshell`, checkout `QS_REF`, `cmake -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DDISTRIBUTOR="lounge-shell" $QS_CMAKE_OPTS`, `cmake --build -j$QS_JOBS`, `sudo cmake --install`, write the commit hash to `~/.lounge-quickshell.rev`. |
 | `make sync` | `rsync -az --delete` of `shell/` to `~/.config/quickshell/$QS_CONFIG/` (excludes editor files, `.git`, `*.qmlc`). |
 | `make watch` | Initial sync, then sync on every change in `shell/` (`inotifywait -r -m` on close_write, create, delete, move; ~150 ms debounce). A sync error is printed and does not stop the loop. |
@@ -737,6 +740,13 @@ quickshell -p shell ipc call dev state      # → JSON: view, zone, index, dir, 
 quickshell -p shell ipc call dev shot <path>  # → grabs the window to a PNG
 ```
 
+`tests/run-headless.sh` copies `shell/` to a temporary directory (a unique
+IPC identity, so a `make local` window does not interfere), creates a fixture
+media tree and a fixture `settings.json` (fake player `sh -c "sleep N"`, fake
+browser `sleep 60`, 3 s display confirmation), starts the instance offscreen,
+runs the given test and fails if the launcher log contains QML errors.
+`tests/ui-local.sh` saves screenshots to `.local/shots/`.
+
 This allows automated, scripted UI navigation and screenshots without a
 display server.
 
@@ -827,7 +837,9 @@ headless instance locally:
 | `SystemClock` | `precision`, `date`, `hours`, `minutes` |
 | `PersistentProperties` | Available; used to keep view/dir/history/positions across hot reloads |
 | `Qt.labs.folderlistmodel` | Present in Qt 6 |
-| Headless run | `QT_QPA_PLATFORM=offscreen` works with IPC |
+| Headless run | `QT_QPA_PLATFORM=offscreen` works with IPC; `grabToImage` works for screenshots |
+| Singletons | Files with `pragma Singleton` in the config directory are registered automatically; sub-directories are imported as `qs.<dir>` (`import qs`, `import qs.components`). No hand-written `qmldir` is needed |
+| Hot reload | Touching a loaded file reloads the config; a detached app survives and is adopted (covered by `tests/ui-local.sh`) |
 
 Decisions:
 
