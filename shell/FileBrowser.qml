@@ -359,8 +359,8 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     hoverEnabled: true
+                    acceptedButtons: Qt.NoButton   // hover only; clicks are mapped in shell.qml
                     onEntered: list.currentIndex = row.index
-                    onClicked: root.activate(row.index)
                 }
             }
         }

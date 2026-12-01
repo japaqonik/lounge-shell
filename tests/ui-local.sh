@@ -57,6 +57,19 @@ assert_eq "reboot" "$(q .powerLast)" "Restart runs the (dev: no-op) reboot comma
 act down
 
 # ---------------------------------------------------------------------------
+section "mouse buttons"
+click() { $QS_CMD ipc call dev click "$1"; sleep 0.15; }
+act up
+assert_eq "ok" "$(click MouseLeft)" "MouseLeft is mapped"
+assert_eq "true" "$(q .power)" "MouseLeft = accept on the highlighted icon (Power)"
+assert_eq "ok" "$(click MouseRight)" "MouseRight is mapped"
+assert_eq "false:cancel" "$(q '(.power|tostring) + ":" + .powerLast')" "MouseRight = back (cancels the dialog)"
+assert_eq "ignored" "$(click MouseMiddle)" "unmapped button is ignored"
+assert_eq "unknown" "$(click Bogus)" "unknown button name is rejected"
+act down
+assert_eq "tiles:files" "$(q '.menu.zone + ":" + .menu.selected')" "state unchanged after clicks"
+
+# ---------------------------------------------------------------------------
 section "file browser"
 act accept
 assert_eq "files" "$(q .view)" "Enter on Files opens the browser"

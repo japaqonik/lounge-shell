@@ -10,7 +10,6 @@ Rectangle {
     property bool danger: false
 
     signal hovered()
-    signal clicked()
 
     width: Math.max(Theme.unit * 26, labelText.implicitWidth + Theme.spacing * 2)
     height: Theme.rowHeight
@@ -34,6 +33,6 @@ Rectangle {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onEntered: root.hovered()
-        onClicked: root.clicked()
+        acceptedButtons: Qt.NoButton   // hover only; clicks are mapped in shell.qml
     }
 }

@@ -80,7 +80,6 @@ Modal {
                     danger: modelData.id !== "cancel"
                     selected: root.buttonIndex === index
                     onHovered: root.buttonIndex = index
-                    onClicked: root.choose(index)
                 }
             }
         }

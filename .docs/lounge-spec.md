@@ -191,14 +191,16 @@ Everything must work with keys only; the pointer is an extra.
 | Action | Default keys (Qt key names) |
 |---|---|
 | `up` / `down` / `left` / `right` | `Up`, `Down`, `Left`, `Right` |
-| `accept` | `Return`, `Enter` (keypad), `Space` |
-| `back` | `Escape`, `Backspace`, `Back` (XF86Back) |
+| `accept` | `Return`, `Enter` (keypad), `Space`, `MouseLeft` |
+| `back` | `Escape`, `Backspace`, `Back` (XF86Back), `MouseRight` |
 | `pageUp` / `pageDown` | `PageUp`, `PageDown` |
 | `home` | `HomePage` (XF86HomePage). Handled by labwc globally; the launcher also accepts it if it ever receives it (e.g. local mode). Fallback in labwc: `Alt+Home`. |
 
 The mapping lives in one place: `config.js` → `keys`, as lists of Qt key names
 (`Qt.Key_<name>`). XF86 aliases are accepted (`XF86Back`, `XF86HomePage`,
-`BackSpace`). The README explains how to read the remote's key codes on the Pi
+`BackSpace`). Mouse buttons are mapped the same way: `MouseLeft`, `MouseRight`,
+`MouseMiddle`, `MouseBack`, `MouseForward` (many air mice send OK as a left
+click). The README explains how to read the remote's key codes on the Pi
 (`make keys`, i.e. `libinput debug-events --show-keycodes`) and how to remap
 them with `keyd` or a udev hwdb entry.
 
@@ -212,8 +214,14 @@ them with `keyd` or a udev hwdb entry.
   event to an action via `KeyMap.js` and calls `handleAction(action)` on the
   active view or the topmost dialog. A view returns `true` when it consumed the
   action.
-- **Pointer.** `MouseArea`s on tiles, icons and rows: hover moves the selection,
-  click acts like `accept`; the wheel scrolls lists.
+- **Pointer.** `MouseArea`s on tiles, icons and rows only track hover: hover
+  moves the selection. They accept no buttons, so every click reaches one
+  full-window `MouseArea` under the views, which maps the button through
+  `Config.keys` and calls the same `dispatch()` as a key. A click therefore
+  acts on the highlighted item wherever the pointer is: pressing OK (left
+  click) after moving with the arrows activates the highlighted item, not
+  whatever lies under a stray pointer. Modal scrims block hover but let clicks
+  through to the mapper. The wheel scrolls lists.
 - **Debounce after returning from an app.** For `input.debounceMs` (default
   300 ms) after an application exits, `accept` is ignored so that a held Enter
   key does not relaunch anything.
@@ -546,7 +554,7 @@ var video   = { extensions: ["mkv","mp4","avi","mov","webm","m4v","ts","mpg","mp
                 mountRoots: ["/media/$USER", "/run/media/$USER"] };
 var browser = { startUrl: "https://www.youtube.com/tv", startPages: [ {label, url}, ... ] };
 var keys    = { up: ["Up"], down: ["Down"], left: ["Left"], right: ["Right"],
-                accept: ["Return","Enter","Space"], back: ["Escape","Backspace","Back"],
+                accept: ["Return","Enter","Space","MouseLeft"], back: ["Escape","Backspace","Back","MouseRight"],
                 pageUp: ["PageUp"], pageDown: ["PageDown"], home: ["HomePage"] };
 var input   = { debounceMs: 300 };
 var ui      = { clock: true, clock24h: true, layout: "row", gridColumns: 4, background: "" };

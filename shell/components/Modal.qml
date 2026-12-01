@@ -16,8 +16,8 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: Theme.scrim
-        // Swallow pointer events so the view below does not react.
-        MouseArea { anchors.fill: parent; hoverEnabled: true }
+        // Block hover for the view below; clicks fall through to the button mapper.
+        MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
     }
 
     Rectangle {

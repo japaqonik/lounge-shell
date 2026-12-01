@@ -47,14 +47,16 @@ var browser = {
 };
 
 // Qt key names (Qt.Key_<name>). XF86 aliases such as "XF86Back",
-// "XF86HomePage" and "BackSpace" are accepted too.
+// "XF86HomePage" and "BackSpace" are accepted too. Mouse buttons can be
+// mapped as well: MouseLeft, MouseRight, MouseMiddle, MouseBack, MouseForward.
+// A mapped click acts on the highlighted item, wherever the pointer is.
 var keys = {
     up: ["Up"],
     down: ["Down"],
     left: ["Left"],
     right: ["Right"],
-    accept: ["Return", "Enter", "Space"],
-    back: ["Escape", "Backspace", "Back"],
+    accept: ["Return", "Enter", "Space", "MouseLeft"],
+    back: ["Escape", "Backspace", "Back", "MouseRight"],
     pageUp: ["PageUp"],
     pageDown: ["PageDown"],
     home: ["HomePage"]

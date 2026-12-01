@@ -86,6 +86,21 @@ ShellRoot {
                 color: Theme.background
             }
 
+            // Mouse buttons -> actions (Config.keys, e.g. MouseLeft = accept).
+            // Sits below the views: their MouseAreas only track hover
+            // (hover moves the highlight), so every click lands here and acts
+            // on the highlighted item, like the matching key would.
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+                onClicked: mouse => root.pressButton(mouse.button)
+            }
+
+            function pressButton(button) {
+                const a = KeyMap.actionForButton(Qt, Config.keys, button);
+                return a !== "" && root.dispatch(a);
+            }
+
             // Optional background image.
             Image {
                 anchors.fill: parent
@@ -227,6 +242,12 @@ ShellRoot {
 
         function action(name: string): string {
             return root.dispatch(name) ? "ok" : "ignored";
+        }
+        function click(button: string): string {
+            const b = KeyMap.buttons[button];
+            if (b === undefined)
+                return "unknown";
+            return root.pressButton(Qt[b]) ? "ok" : "ignored";
         }
         function state(): string {
             return JSON.stringify({

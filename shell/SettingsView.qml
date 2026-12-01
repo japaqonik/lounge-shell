@@ -336,8 +336,8 @@ Item {
                     MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true
+                        acceptedButtons: Qt.NoButton   // hover only; clicks are mapped in shell.qml
                         onEntered: if (root.picker === "") root.index = itemRow.index
-                        onClicked: { root.index = itemRow.index; root.openPicker(itemRow.modelData.id); }
                     }
                 }
             }
@@ -411,8 +411,8 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     hoverEnabled: true
+                    acceptedButtons: Qt.NoButton   // hover only; clicks are mapped in shell.qml
                     onEntered: root.pickerIndex = optRow.index
-                    onClicked: { root.pickerIndex = optRow.index; root.applyPicker(); }
                 }
             }
         }

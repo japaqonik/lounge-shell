@@ -80,13 +80,19 @@ The default mapping is in `shell/config.js` → `keys`, using Qt key names:
 | Action | Keys |
 |---|---|
 | Move | `Up` `Down` `Left` `Right` |
-| Accept | `Return` `Enter` `Space` |
-| Back | `Escape` `Backspace` `Back` (XF86Back) |
+| Accept | `Return` `Enter` `Space`, left mouse button (`MouseLeft`) |
+| Back | `Escape` `Backspace` `Back` (XF86Back), right mouse button (`MouseRight`) |
 | Page | `PageUp` `PageDown` |
 | Home | `XF86HomePage`, a global labwc keybind (`deploy/pi/labwc/rc.xml`). Emergency: `Alt+Home` |
 
+Mouse buttons work like keys: `MouseLeft`, `MouseRight`, `MouseMiddle`,
+`MouseBack`, `MouseForward`. A mapped click acts on the highlighted item, not on
+the item under the pointer, so an air mouse whose OK button sends a left click
+behaves like Enter. Hovering still moves the highlight.
+
 To find out what your remote sends, run `make keys` and press its buttons.
-`libinput` prints the key name, e.g. `KEY_HOMEPAGE (172)`.
+`libinput` prints the key name, e.g. `KEY_HOMEPAGE (172)`, or `BTN_LEFT` for
+a mouse button.
 
 If a button sends something else, you have two options:
 

@@ -10,7 +10,6 @@ Rectangle {
     property bool selected: false
 
     signal hovered()
-    signal clicked()
 
     width: Theme.tileWidth
     height: Theme.tileHeight
@@ -51,6 +50,6 @@ Rectangle {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onEntered: root.hovered()
-        onClicked: root.clicked()
+        acceptedButtons: Qt.NoButton   // hover only; clicks are mapped in shell.qml
     }
 }

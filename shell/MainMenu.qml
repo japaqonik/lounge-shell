@@ -129,7 +129,6 @@ Item {
                 iconName: modelData.icon
                 selected: root.zone === "corner" && root.cornerIndex === index
                 onHovered: { root.zone = "corner"; root.cornerIndex = index; }
-                onClicked: { root.zone = "corner"; root.cornerIndex = index; root.activateCorner(index); }
             }
         }
     }
@@ -161,7 +160,6 @@ Item {
                 iconName: modelData.icon || "app"
                 selected: root.zone === "tiles" && root.tileIndex === index
                 onHovered: { root.zone = "tiles"; root.tileIndex = index; }
-                onClicked: { root.zone = "tiles"; root.tileIndex = index; root.activateTile(index); }
             }
         }
     }

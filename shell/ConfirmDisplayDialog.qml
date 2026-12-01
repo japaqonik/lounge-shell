@@ -100,13 +100,11 @@ Modal {
                 label: "Revert"
                 selected: root.buttonIndex === 0
                 onHovered: root.buttonIndex = 0
-                onClicked: root.close(false)
             }
             DialogButton {
                 label: "Keep"
                 selected: root.buttonIndex === 1
                 onHovered: root.buttonIndex = 1
-                onClicked: root.close(true)
             }
         }
     }
