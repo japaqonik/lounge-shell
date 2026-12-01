@@ -1,477 +1,874 @@
-# Lounge Shell – specyfikacja techniczna
+# Lounge Shell — Technical Specification
 
-**Lounge Shell** to własny, prosty shell na telewizor 4K oparty na Quickshell i Raspberry Pi 5. Obsługa wyłącznie z pilota (airmouse USB): strzałki, Enter, Back, Home. Nazwa (angielskie *lounge*, czyli salon i miejsce wypoczynku, plus *shell*) bierze się stąd, że wszystko ma być wygodne z kanapy. W identyfikatorach technicznych (usługa, skrypty, katalogi konfiguracji) używane jest krótkie `lounge`, a repozytorium nazywa się `lounge-shell`.
+**Lounge Shell** is a small, custom TV shell for a 4K television, built on
+[Quickshell](https://quickshell.org) and running on a Raspberry Pi 5. It is
+operated exclusively with a remote (a USB "air mouse"): arrow keys, Enter, Back
+and Home. The name combines *lounge* (living room, a place to relax) and
+*shell*: everything must be comfortable to use from the couch.
 
-Dokument dla agenta implementującego. Zawiera opis i wymagania, bez gotowych skryptów: skrypty pipeline'u i pliki konfiguracyjne agent pisze na podstawie sekcji 3, 5 i 11.
+Technical identifiers (service, scripts, config directories) use the short form
+`lounge`. The repository is called `lounge-shell`.
 
-> Zasada pracy: nie zgaduj API. Wszystko, co dotyczy Quickshella (typy QML, właściwości, sygnały, opcje CMake), weryfikuj w dokumentacji i źródłach projektu (quickshell.org, repozytorium). Miejsca oznaczone **[WERYFIKUJ]** to założenia do sprawdzenia.
+This document is the source of truth for the implementation. It supersedes the
+original (Polish) draft. Statements marked **[VERIFY-PI]** are assumptions that
+can only be confirmed on the target hardware/OS and must be checked during the
+first full test run on the Pi (see §14).
 
----
-
-## 1. Cel i zakres
-
-### Funkcje (MVP)
-1. **Menu główne**: dwa duże kafle aplikacji (Przeglądarka, Pliki) oraz małe okrągłe ikony w rogu (Ustawienia, Wyłącz).
-2. **File manager**: lista katalogu w stylu konsolowym, sterowana strzałkami.
-3. **Odtwarzanie**: wybór pliku wideo odpala VLC na pełnym ekranie.
-4. **Przeglądarka** w trybie kiosk.
-5. **Jedna aplikacja naraz**: przeglądarka albo VLC, nigdy obie i nigdy dwie instancje.
-6. **Przycisk Home** zamyka aplikację i wraca do ekranu głównego. **Back** zostaje dla aplikacji (w przeglądarce wstecz) i dla nawigacji w launcherze.
-7. **Ekran ustawień**: ekran (tryb, skala), katalog startowy, adres startowy przeglądarki, motyw.
-8. **Konfiguracja** wyglądu i listy aplikacji bez zmian w kodzie (sekcja 9).
-9. **Powrót do launchera** z zachowaniem stanu (katalog i zaznaczenie).
-
-### Poza zakresem
-- Biblioteka mediów, okładki, metadane, playlisty, napisy.
-- Wielu użytkowników, sterowanie z telefonu.
-- Pilot IR i HDMI-CEC (sterowanie wyłącznie przez airmouse USB: klawiatura i mysz).
+> Working rule: do not guess APIs. Everything Quickshell-related (QML types,
+> properties, signals, CMake options) is verified against the documentation,
+> the sources, or the installed `.qmltypes` files. §15 lists what has been
+> verified against Quickshell 0.3.2.
 
 ---
 
-## 2. Środowisko
+## Table of contents
 
-| Element | Wartość |
+1. Goals and scope
+2. Environment
+3. Architecture
+4. Input
+5. Launching applications, single-instance lock, Home
+6. File browser
+7. Main menu and power dialog
+8. Settings screen
+9. Configuration and theme
+10. Scaling and 4K
+11. Development and deployment pipeline (laptop → SSH → Pi)
+12. Local development mode (laptop)
+13. Testing
+14. Acceptance criteria
+15. Verified APIs and resolved decisions
+16. Work plan
+17. Risks and open questions
+
+---
+
+## 1. Goals and scope
+
+### 1.1 MVP features
+
+| # | Feature | Summary |
+|---|---|---|
+| F1 | Main menu | Two large application tiles (Browser, Files) and small round icons in the top-right corner (Settings, Power) next to a clock. |
+| F2 | File browser | Console-style directory listing navigated with the arrow keys. |
+| F3 | Playback | Selecting a video file launches VLC in fullscreen. |
+| F4 | Browser | Chromium in kiosk mode. |
+| F5 | One app at a time | Either the browser or VLC, never both and never two instances, even after a launcher restart. |
+| F6 | Home | The Home button closes the running application and returns to the launcher. Back belongs to the application (browser history) and to launcher navigation. |
+| F7 | Settings screen | Display (mode, scale), start directory, browser start page, theme, system info. |
+| F8 | Configuration | Appearance and the application list are configurable without touching QML. |
+| F9 | State preservation | After an application exits, the launcher shows the same view, directory and selection as before. |
+
+### 1.2 Out of scope
+
+- Media library, artwork, metadata, playlists, subtitles management.
+- Multiple users, phone remote control.
+- IR remotes and HDMI-CEC (input is the USB air mouse only: keyboard + mouse).
+- On-screen keyboard (arbitrary URLs are set by editing `settings.json`).
+
+---
+
+## 2. Environment
+
+| Item | Value |
 |---|---|
-| Sprzęt docelowy | Raspberry Pi 5, telewizor 4K przez HDMI |
-| System na Pi | Raspberry Pi OS Lite, **preferowany Trixie** (nowsze Qt6). Bookworm może mieć za stare Qt **[WERYFIKUJ minimalną wersję Qt w README Quickshella]** |
-| Kompozytor | **labwc** (Wayland) |
-| Shell | **Quickshell** zbudowany ze źródeł na Pi |
-| Odtwarzacz | VLC |
-| Przeglądarka | Chromium (domyślna w Pi OS) albo Firefox |
-| Wejście | Airmouse USB: klawisze (strzałki, Enter, Esc/Back, Home) i mysz |
-| Maszyna deweloperska | Laptop lub stacjonarka (Linux, macOS lub WSL). **Quickshell nie jest tu potrzebny.** Potrzebne: `ssh`, `rsync`, `make`, `inotify-tools` (tryb watch) |
+| Target hardware | Raspberry Pi 5, 4K TV over HDMI |
+| Target OS | Raspberry Pi OS Lite (64-bit), **Trixie** (Debian 13; ships Qt 6.8). Bookworm (Qt 6.4) is too old for current Quickshell. **[VERIFY-PI]** |
+| Compositor | **labwc** (Wayland, wlroots-based) |
+| Shell | **Quickshell**, built from source on the Pi, pinned to tag `v0.3.2` (`QS_REF`) |
+| Player | VLC |
+| Browser | Chromium (default on Pi OS). Firefox is supported through config only. |
+| Input | USB air mouse: keys (arrows, Enter, Esc/Back, Home) and pointer |
+| Dev machine | Linux (primary; macOS/WSL for the SSH pipeline only). Needs `ssh`, `rsync`, `make`, `inotify-tools` (watch mode). Optional for local mode: Quickshell, `jq`. |
 
-**Testowanie odbywa się wyłącznie na Pi przez SSH.** Kod edytowany na maszynie deweloperskiej jest synchronizowany na Pi, a Quickshell przeładowuje się sam (sekcja 11).
+### 2.1 Why labwc and not Cage
 
-### Dlaczego labwc, a nie Cage
-- labwc wspiera `wlr-output-management`, więc skalę wyjścia ustawia się jednym poleceniem (`wlr-randr`) i dotyczy wszystkich aplikacji (kluczowe dla 4K).
-- Cage jest prostszy, ale nie ma sensownego skalowania wyjścia.
-- Launcher robimy jako zwykłe okno (`FloatingWindow`), nie `PanelWindow`, żeby nie zależeć od layer-shell. **[WERYFIKUJ dostępność `FloatingWindow` w zbudowanej wersji Quickshella]**
+- labwc supports `wlr-output-management`, so output mode and scale are set with
+  one command (`wlr-randr`) and apply to every client — essential for 4K.
+- Cage is simpler but has no usable output scaling.
+- The launcher is a regular toplevel window (`FloatingWindow`), not a
+  `PanelWindow`, so it does not depend on layer-shell. labwc maximizes it and
+  strips decorations through a window rule, so it covers the whole screen while
+  application windows can still stack above it.
 
 ---
 
-## 3. Architektura
+## 3. Architecture
 
 ```
-tty1 (autologin) ──► labwc
-                      ├─ autostart: lounge-apply-display (skala i tryb z settings.json)
-                      ├─ autostart: systemctl --user restart lounge.service
-                      ├─ skróty: Home → quickshell -c lounge ipc call app home
-                      └─ okna aplikacji (VLC, przeglądarka) – maksymalizowane
-lounge.service (systemd --user) ──► quickshell -c lounge   (launcher)
-                                     └─ lounge-run <id> <komenda>   (aplikacja)
+tty1 (autologin) ──► ~/.bash_profile snippet ──► exec labwc
+                                                  ├─ autostart: import env into systemd --user
+                                                  ├─ autostart: lounge-apply-display    (mode + scale from settings.json)
+                                                  ├─ autostart: systemctl --user restart lounge.service
+                                                  ├─ keybind XF86HomePage → quickshell -c lounge ipc call app home
+                                                  ├─ keybind Alt+Home     → lounge-stop   (emergency)
+                                                  ├─ keybind Alt+F4       → close focused window
+                                                  └─ window rule: every window undecorated + maximized
+
+lounge.service (systemd --user) ──► quickshell -c lounge          (launcher, one fullscreen window)
+                                      ├─ lounge-run --detach <id> <cmd...>   (start app in its own session)
+                                      ├─ lounge-wait                          (blocks until the app exits)
+                                      ├─ lounge-status / lounge-stop
+                                      └─ lounge-apply-display / lounge-info
 ```
 
-Launcher jest jednym pełnoekranowym oknem. Aplikacje uruchamiane są przez wrapper `lounge-run` i pojawiają się nad nim. Po zakończeniu procesu launcher wraca do poprzedniego widoku.
+The launcher is a single full-screen window. Applications are started through
+the `lounge-run` wrapper and appear above it. When the application process ends
+the compositor focuses the launcher again and it returns to the previous view.
 
-### Struktura repozytorium
+### 3.1 Process model (why `--detach` + `lounge-wait`)
+
+Quickshell hot-reloads the configuration by creating a new generation of QML
+objects. A `Process` object that is destroyed may take its child process with it.
+To make hot reload (and launcher crashes) safe while VLC is playing:
+
+1. `lounge-run --detach <id> <cmd...>` checks the lock, re-executes itself in a
+   new session (`setsid`), waits until the detached wrapper has written its PID
+   file, and exits `0` (started), `99` (lock busy) or another non-zero code
+   (failed to start).
+2. The launcher then runs `lounge-wait`, which simply blocks on the lock
+   (`flock`) until the wrapper releases it — i.e. until the application exits.
+3. If the launcher is reloaded or restarted, the waiter may die, but the app does
+   not. The new launcher generation calls `lounge-status`, sees `running:<id>`,
+   adopts the state (RUNNING) and starts a new `lounge-wait`.
+
+Restarting `lounge.service` (not a hot reload) kills the whole cgroup, including
+the running application (`KillMode=control-group`). This is intended: a service
+restart is a "clean slate".
+
+### 3.2 Repository layout
 
 ```
 lounge-shell/
-├── Makefile                    # komendy deweloperskie (sekcja 11)
-├── .gitignore                  # m.in. deploy/pi.env
-├── shell/                      # QML, trafia do ~/.config/quickshell/lounge na Pi
-│   ├── shell.qml               # punkt wejścia, okno, przełączanie widoków
-│   ├── AppRunner.qml           # singleton: procesy, blokada, IPC (home, status, launch)
-│   ├── Settings.qml            # singleton: odczyt i zapis settings.json
-│   ├── Theme.qml               # singleton: kolory, czcionki, rozmiary
-│   ├── config.js               # domyślna konfiguracja (aplikacje, katalogi, klawisze)
-│   ├── MainMenu.qml            # kafle i ikony w rogu
-│   ├── PowerDialog.qml         # potwierdzenie wyłączenia lub restartu
-│   ├── SettingsView.qml        # ekran ustawień
-│   ├── FileBrowser.qml         # lista plików i katalogów
-│   ├── assets/icons/*.svg      # ikony (własne SVG)
-│   └── qmldir                  # rejestracja singletonów
-└── deploy/                     # pipeline deweloperski (sekcja 11)
-    ├── pi.env.example          # adres Pi, użytkownik (kopiowany do pi.env)
-    ├── scripts/                # skrypty uruchamiane z maszyny deweloperskiej
-    └── pi/                     # pliki wdrażane na Pi
-        ├── labwc/              # autostart, rc.xml
-        ├── systemd/            # lounge.service
-        ├── bin/                # lounge-run, lounge-stop, lounge-status, lounge-apply-display
-        └── profile/            # fragment .bash_profile (start labwc z tty1)
+├── Makefile                     # all developer commands (§11, §12, §13)
+├── README.md                    # installation, daily workflow, key remapping
+├── .gitignore                   # deploy/pi.env, .local/, shot-*.png
+├── .docs/lounge-spec.md         # this document
+├── shell/                       # QML; synced to ~/.config/quickshell/lounge on the Pi
+│   ├── shell.qml                # entry point: window, view switching, key dispatch, overlays
+│   ├── qmldir                   # singleton registration
+│   ├── VERSION                  # launcher version shown in Settings → About
+│   ├── config.js                # default configuration (apps, video, keys, ui, theme, dev)
+│   ├── Config.qml               # singleton: config.js defaults deep-merged with settings.json
+│   ├── Settings.qml             # singleton: reads/writes ~/.config/lounge/settings.json
+│   ├── Theme.qml                # singleton: colors, fonts, sizes (derived from Config)
+│   ├── AppRunner.qml            # singleton: process state machine, lock, adoption, IPC
+│   ├── KeyMap.js                # key name ↔ Qt.Key mapping, event → action
+│   ├── MainMenu.qml             # tiles + corner icons, two focus zones
+│   ├── FileBrowser.qml          # directory listing, history, position memory, pick mode
+│   ├── SettingsView.qml         # settings list and value pickers
+│   ├── PowerDialog.qml          # Cancel / Restart / Power off
+│   ├── ConfirmDisplayDialog.qml # 15 s "Keep this setting?" countdown
+│   ├── components/              # Tile, RoundIcon, ListRow, DialogButton, Icon
+│   └── assets/icons/*.svg       # own white SVG icons (no icon font needed on the Pi)
+├── deploy/
+│   ├── pi.env.example           # Pi address, user, build options (copied to pi.env)
+│   ├── scripts/                 # run on the dev machine (lib.sh + one script per make target)
+│   └── pi/                      # files installed on the Pi
+│       ├── labwc/               # autostart, rc.xml
+│       ├── systemd/             # lounge.service
+│       ├── bin/                 # lounge-run, lounge-wait, lounge-stop, lounge-status,
+│       │                        # lounge-apply-display, lounge-info
+│       └── profile/             # bash_profile snippet (start labwc on tty1)
+└── tests/
+    ├── lib.sh                   # tiny assertion helpers (no external test framework)
+    ├── unit-bin.sh              # unit tests of deploy/pi/bin scripts (local, no GUI)
+    ├── ipc-lock.sh              # single-instance test over IPC (local and on the Pi)
+    └── ui-local.sh              # headless UI navigation test through the dev IPC target
 ```
 
 ---
 
-## 4. Sterowanie (wejście)
+## 4. Input
 
-Wszystko musi działać samymi klawiszami; mysz jest dodatkiem.
+Everything must work with keys only; the pointer is an extra.
 
-| Akcja | Klawisze |
+### 4.1 Actions and default keys
+
+| Action | Default keys (Qt key names) |
 |---|---|
-| Nawigacja | `Up`, `Down`, `Left`, `Right` |
-| Zatwierdź | `Return`, `Enter` (keypad), opcjonalnie `Space` |
-| Wstecz | `Escape`, `Backspace`, `Qt.Key_Back` (XF86Back) |
-| Strona w górę i w dół | `PageUp`, `PageDown` |
-| **Home** | `XF86HomePage` (kod do potwierdzenia na prawdziwym pilocie), awaryjnie `Alt+Home` |
+| `up` / `down` / `left` / `right` | `Up`, `Down`, `Left`, `Right` |
+| `accept` | `Return`, `Enter` (keypad), `Space` |
+| `back` | `Escape`, `Backspace`, `Back` (XF86Back) |
+| `pageUp` / `pageDown` | `PageUp`, `PageDown` |
+| `home` | `HomePage` (XF86HomePage). Handled by labwc globally; the launcher also accepts it if it ever receives it (e.g. local mode). Fallback in labwc: `Alt+Home`. |
 
-Zasady:
-- **Home jest globalnym skrótem w labwc**, bo gdy działa VLC lub przeglądarka, to one mają fokus i launcher nie widzi klawiszy. Skrót wywołuje IPC Quickshella (sekcja 5). Klawisz Home nie dociera więc do launchera jako zwykły klawisz.
-- **Back** w aplikacji należy do aplikacji. Chromium obsługuje klawisz Back jako wstecz w historii. W VLC Back nie jest mapowany.
-- Mapowanie kodów klawiszy airmouse w jednym miejscu (`config.js`, sekcja `keys`). README opisuje, jak sprawdzić kody klawiszy na Pi (`libinput debug-events --show-keycodes`) i jak je przemapować (`keyd` albo udev hwdb).
-- Obsługa klawiszy w jednym miejscu (`Keys.onPressed` w korzeniu), delegowana do aktywnego widoku.
-- Mysz: `MouseArea` w kaflach i wierszach (hover ustawia zaznaczenie, klik działa jak Enter), kółko przewija listę.
-- **Debounce po powrocie z aplikacji**: przez 300 ms (konfigurowalne) ignoruj `Return`, żeby długie wciśnięcie nie odpaliło niczego ponownie.
-- Zaznaczenie zawsze wyraźnie widoczne (ramka w kolorze akcentu), bo użytkownik siedzi na kanapie.
+The mapping lives in one place: `config.js` → `keys`, as lists of Qt key names
+(`Qt.Key_<name>`). XF86 aliases are accepted (`XF86Back`, `XF86HomePage`,
+`BackSpace`). The README explains how to read the remote's key codes on the Pi
+(`make keys`, i.e. `libinput debug-events --show-keycodes`) and how to remap
+them with `keyd` or a udev hwdb entry.
+
+### 4.2 Rules
+
+- **Home is a global labwc keybind.** While VLC or the browser is focused the
+  launcher receives no keys, so labwc runs `quickshell -c lounge ipc call app home`.
+- **Back inside an application belongs to the application.** Chromium maps
+  XF86Back to history back. VLC ignores it.
+- **Single dispatch point.** `shell.qml` owns `Keys.onPressed`, translates the
+  event to an action via `KeyMap.js` and calls `handleAction(action)` on the
+  active view or the topmost dialog. A view returns `true` when it consumed the
+  action.
+- **Pointer.** `MouseArea`s on tiles, icons and rows: hover moves the selection,
+  click acts like `accept`; the wheel scrolls lists.
+- **Debounce after returning from an app.** For `input.debounceMs` (default
+  300 ms) after an application exits, `accept` is ignored so that a held Enter
+  key does not relaunch anything.
+- **Visible selection.** The selected element always has a thick accent-colored
+  border (and a slight scale-up for tiles).
+- **Key autorepeat.** Arrow keys auto-repeat normally (fast scrolling in lists).
 
 ---
 
-## 5. Uruchamianie aplikacji, blokada jednej instancji, Home
+## 5. Launching applications, single-instance lock, Home
 
-### Wrapper `lounge-run` (na Pi, w `~/.local/bin`)
+### 5.1 Helper scripts (installed to `~/.local/bin` on the Pi)
 
-Prosty skrypt powłoki, przez który startuje każda aplikacja: `lounge-run <id> <komenda...>`. Wymagania:
-- zakłada blokadę `flock -n` na pliku `$XDG_RUNTIME_DIR/lounge.lock`; przy zajętej blokadzie kończy się kodem 99, więc druga instancja jest niemożliwa nawet po restarcie launchera,
-- uruchamia komendę w tle, zapisuje `"<pid wrappera> <pid aplikacji> <id>"` do `$XDG_RUNTIME_DIR/lounge.pid`,
-- na SIGTERM przekazuje sygnał aplikacji i czeka na jej zakończenie (po sygnale `wait` wraca wcześniej, więc trzeba poczekać drugi raz),
-- na końcu usuwa plik PID i zwraca kod wyjścia aplikacji.
+All scripts are POSIX-ish `bash`, `set -u`, no dependencies beyond coreutils,
+`util-linux` (`flock`, `setsid`) and — for display/settings — `jq` and
+`wlr-randr`. Runtime files live in `${LOUNGE_RUNTIME_DIR:-$XDG_RUNTIME_DIR}`
+(the override exists for tests):
 
-Pomocnicze skrypty:
-- `lounge-stop`: czyta plik PID, wysyła SIGTERM do wrappera, czeka do ok. 3 s, a potem SIGKILL do aplikacji. Brak pliku PID oznacza, że nic nie działa.
-- `lounge-status`: wypisuje `idle` albo `running:<id>` (sprawdza, czy proces wrappera żyje, i sprząta po nieaktualnym pliku PID).
+- `lounge.lock` — the lock file,
+- `lounge.pid` — `"<wrapper pid> <app pid> <app id>"`.
 
-### Maszyna stanów
+**`lounge-run [--detach] <id> <command...>`**
+
+- Takes an exclusive non-blocking lock (`flock -n`) on `lounge.lock` via a file
+  descriptor held for the wrapper's lifetime. If the lock is busy it exits
+  **99** — a second instance is impossible even after a launcher restart.
+- Starts the command in the background **with the lock fd closed** (so a
+  surviving child cannot keep the lock forever), writes the PID file, and waits.
+- On SIGTERM/SIGINT/SIGHUP it forwards SIGTERM to the application and waits
+  again (the first `wait` returns early when a trapped signal arrives).
+- On exit removes the PID file and returns the application's exit code.
+- `--detach`: pre-checks the lock (exit 99 if busy), starts
+  `setsid lounge-run <id> <command...>` with stdio redirected to
+  `${LOUNGE_LOG:-/dev/null}`, waits up to 3 s for the PID file to appear,
+  then exits 0. If the detached wrapper dies before writing the PID file, exits
+  with its exit code (or 1). The command is passed as an argument vector,
+  never through a shell (spaces and non-ASCII characters in file names).
+
+**`lounge-wait`** — blocks until the lock is free (`flock <lock> true`), then
+exits 0. Exits 0 immediately if nothing is running.
+
+**`lounge-stop [timeout-seconds]`** — reads the PID file; if missing or stale,
+prints `idle` and exits 0. Otherwise sends SIGTERM to the wrapper, polls up to
+3 s (default) for it to exit, then sends SIGKILL to the application's process
+group (the wrapper runs in its own session, so this also kills browser
+helper processes) and to the wrapper. Removes a stale PID file.
+
+**`lounge-status`** — prints `idle` or `running:<id>`. Verifies the wrapper PID
+is alive (`kill -0`) and cleans up a stale PID file.
+
+**`lounge-apply-display [--list | <mode> <scale>]`**
+- No arguments: reads `display.mode` and `display.scale` from
+  `~/.config/lounge/settings.json` (`$LOUNGE_SETTINGS` override) with `jq`,
+  defaulting to `3840x2160@30` and `2`.
+- `<mode> <scale>`: applies the given values without touching settings
+  (used by the settings screen for "try, then confirm").
+- Picks the first enabled output from `wlr-randr`, applies
+  `wlr-randr --output <out> --mode <WxH@R>Hz --scale <scale>`.
+  `wlr-randr --mode` accepts `WIDTHxHEIGHT[@RATE[Hz]]`; settings store the
+  mode without the `Hz` suffix. If the exact refresh rate is not offered,
+  falls back to the closest mode with the same resolution.
+- `--list`: prints one available mode per line, `WxH@R` with the refresh rate
+  rounded to an integer, de-duplicated, highest resolution first. Uses
+  `wlr-randr --json` when available (wlr-randr ≥ 0.4), otherwise parses the
+  text output.
+- Exits 2 when `wlr-randr` or a Wayland output is unavailable (local mode).
+
+**`lounge-info`** — prints `key=value` lines: `hostname`, `ip` (first global
+IPv4 address), `quickshell` (`quickshell --version` first line),
+`qs_rev` (content of `~/.lounge-quickshell.rev` if present).
+
+### 5.2 State machine (`AppRunner`)
 
 ```
-IDLE ──launch(app)──► RUNNING ──proces zakończony lub lounge-stop──► IDLE
-  ▲                      │
-  └── launch() w stanie RUNNING jest ignorowane (zwraca false)
+            launch(app) ok            app exited / lounge-stop
+   IDLE ───────────────────► RUNNING ───────────────────────────► IDLE
+    ▲  │                        │
+    │  └─ launch(): busy → return false (also while STARTING)
+    │
+    └── startup/reload: lounge-status says running:<id> → adopt → RUNNING
 ```
 
-Po starcie lub przeładowaniu launchera `AppRunner` wywołuje `lounge-status`. Jeśli aplikacja działa, przechodzi w stan RUNNING (adopcja) i co sekundę sprawdza stan, aż aplikacja się zakończy. Dzięki temu hot reload w trakcie działania VLC nie gubi stanu.
+Internally there is a short `STARTING` phase between calling
+`lounge-run --detach` and its exit. `busy` is `true` in STARTING and RUNNING,
+so a rapidly repeated Enter cannot start two applications.
 
-### AppRunner (singleton) – szkic
+`AppRunner` (singleton) API:
 
-```qml
-pragma Singleton
-import QtQuick
-import Quickshell
-import Quickshell.Io
+| Member | Description |
+|---|---|
+| `currentApp: string` | Application id, empty when idle |
+| `busy: bool` | `currentApp !== ""` |
+| `launch(appId, argv): bool` | Starts `lounge-run --detach appId argv...`; returns `false` if busy |
+| `launchById(appId, arg): bool` | Builds argv from `Config.apps` / `Config.video` (see 5.3) and calls `launch` |
+| `home()` | If busy: runs `lounge-stop`. If idle: emits `goHome()` |
+| `signal finished(appId, exitCode)` | Application ended (any reason) |
+| `signal failed(appId, reason)` | Start failed (e.g. command not found); the UI shows a toast |
+| `signal goHome()` | Launcher must show the main menu |
 
-Singleton {
-    id: root
+IPC target `app` (verified against Quickshell 0.3.2):
 
-    property string currentApp: ""          // pusty, gdy nic nie działa
-    readonly property bool busy: currentApp !== ""
-    signal finished(string app)
-    signal goHome()                          // launcher ma pokazać ekran główny
+```
+quickshell -c lounge ipc call app home
+quickshell -c lounge ipc call app status              # → idle | running:<id>
+quickshell -c lounge ipc call app launch <id> <arg>   # → true | false
+```
 
-    function launch(appId, argv) {
-        if (busy) return false;
-        currentApp = appId;
-        proc.command = ["lounge-run", appId, ...argv];
-        proc.running = true;
-        return true;
-    }
+### 5.3 Application commands
 
-    function home() {
-        if (busy) stopProc.running = true;   // lounge-stop
-        else goHome();
-    }
+`launchById(appId, arg)`:
 
-    Process {
-        id: proc
-        onExited: (code, status) => {        // [WERYFIKUJ sygnaturę sygnału exited]
-            const app = root.currentApp;
-            root.currentApp = "";
-            root.finished(app);
-        }
-    }
-    Process { id: stopProc; command: ["lounge-stop"] }
+| `appId` | argv |
+|---|---|
+| `vlc` | `Config.video.player + [arg]` (arg = file path) |
+| any app with `cmd` in `Config.apps` | `cmd + [arg or browser start URL or app.args...]` |
+| `fake` | `["sleep", arg]` — only when `Config.dev.fakeApps` is true (pipeline tests) |
 
-    IpcHandler {                             // [WERYFIKUJ API IpcHandler]
-        target: "app"
-        function home(): void { root.home(); }
-        function status(): string { return root.busy ? "running:" + root.currentApp : "idle"; }
-        function launch(appId: string, arg: string): bool { return root.launchById(appId, arg); }
-    }
+Defaults (`config.js`):
+
+| App | Command (after `lounge-run <id>`) |
+|---|---|
+| VLC | `vlc --fullscreen --play-and-exit --no-video-title-show --no-qt-privacy-ask <path>` |
+| Browser | `chromium --kiosk --ozone-platform=wayland --user-data-dir=$HOME/.config/lounge/chromium --no-first-run --disable-session-crashed-bubble --noerrdialogs --password-store=basic <url>` |
+
+`$HOME` and `~` in commands are expanded by `Config` (not by a shell).
+UI scaling of both apps comes from the compositor (§10), not from
+`--force-device-scale-factor`.
+
+A dedicated `--user-data-dir` keeps Chromium from handing the window to an
+already-running browser process and exiting immediately. **[VERIFY-PI]** that
+the Chromium process lives until its window is closed (Pi OS ships a
+`chromium` wrapper script; the wrapper must `exec` the real binary).
+
+### 5.4 Home flow
+
+1. User presses Home on the remote.
+2. labwc runs `quickshell -c lounge ipc call app home`.
+3. App running → `lounge-stop`; when `lounge-wait` returns, the launcher shows
+   the view it showed before the launch (directory and selection preserved).
+4. Nothing running → launcher goes to the main menu from any view, closing any
+   dialog.
+5. Launcher unresponsive → `Alt+Home` runs `lounge-stop` directly; `Alt+F4`
+   closes the focused window.
+
+---
+
+## 6. File browser
+
+### 6.1 Data source
+
+`FolderListModel` from `Qt.labs.folderlistmodel` (verified available with Qt 6
+and loadable from a Quickshell config). Properties used: `folder`,
+`showDirsFirst: true`, `sortField: Name`, `sortCaseSensitive: false`,
+`caseSensitive: false` (name filters), `showHidden`, `showDotAndDotDot: false`,
+`nameFilters` (built from `Config.video.extensions`, `*.mkv` …).
+The `status` property is used to show a "Loading…" state and to know when the
+model is ready to restore the selection.
+
+### 6.2 Behaviour
+
+- Start directory: `Settings → startDir`, default `~/Videos`. If it does not
+  exist, the home directory is used and a hint is shown.
+- First row is always `..` (`back` semantics, see below).
+- In the start directory, rows for removable media follow `..`: every
+  sub-directory of `/media/<user>` and `/run/media/<user>` is shown as `[U] <name>`.
+- Then directories (`[D]`), then video files (`[V]`), each group sorted
+  case-insensitively. Hidden entries are hidden unless `video.showHidden`.
+- Navigation uses a **history stack**: entering a directory (or jumping to a
+  USB mount) pushes the current directory; `back` / `..` pops it. With an empty
+  stack, `back` returns to the main menu. This makes `back` behave as "parent
+  directory" for normal navigation and returns from a USB mount to the start
+  directory.
+- `accept` on a directory → enter it. On a file →
+  `AppRunner.launchById("vlc", path)`.
+- `home` → main menu (state is kept; opening Files again restores it).
+- **Position memory**: for each visited directory the selected entry *name* is
+  remembered (a map path → name) and restored when the directory is shown again,
+  including after returning from VLC. If the name no longer exists, the
+  previous index (clamped) is used.
+- Header: breadcrumb path (`~` abbreviated). Footer: item count and key hints.
+- Long names: middle elision in the list; the full name of the selected entry
+  is shown in a separate line above the footer.
+- Empty directory (no sub-directories and no videos): message
+  "No video files here".
+- `pageUp`/`pageDown` move by one visible page; `left`/`right` do nothing
+  (reserved).
+
+### 6.3 Pick mode (used by Settings → Start directory)
+
+The same component with `pickMode: true`: only directories are listed and the
+second row is `[ Use this folder ]`. Accepting it emits `picked(path)`.
+`back` with an empty stack cancels (returns to Settings).
+
+### 6.4 Layout
+
+Monospace font, one entry per row, text icons (`[D]`, `[V]`, `[U]`),
+row height ≥ 1.6 × font size, strong highlight of the selected row (accent
+border + tinted background), smooth scrolling that keeps the selection away from
+the edges (`highlightRangeMode: ApplyRange`).
+
+---
+
+## 7. Main menu and power dialog
+
+### 7.1 Layout
+
+```
+┌────────────────────────────────────────────────────┐
+│                                  20:45   (⚙)  (⏻)  │   small round icons, top-right
+│                                                    │
+│          ┌──────────────┐  ┌──────────────┐        │
+│          │   Browser    │  │    Files     │        │   large tiles: applications only
+│          └──────────────┘  └──────────────┘        │
+└────────────────────────────────────────────────────┘
+```
+
+- Large tiles are **only for applications** (`Config.apps`). Default: Browser,
+  Files. `ui.layout` = `row` (single centered row) or `grid` (wraps,
+  `ui.gridColumns` columns).
+- Small round icons in the top-right corner next to the clock, order:
+  clock, Settings, Power. Diameter ≥ 48 logical px (default 64).
+- Optional background image (`ui.background`, path), otherwise a solid color.
+
+### 7.2 Remote navigation
+
+- Two focus zones: `tiles` and `corner`. `up` from the tiles moves to the corner
+  row (restoring the last selected icon); `down` from the corner returns to the
+  tiles (restoring the last tile).
+- `left`/`right` move within the active zone (grid layout: `up`/`down` move
+  between tile rows first; `up` from the first row enters the corner).
+- `accept` activates. `back` does nothing in the main menu.
+- Activating a tile: `view: "files"` → file browser; `cmd` → `launchById(id)`.
+
+### 7.3 PowerDialog
+
+`accept` on the Power icon opens a modal dialog with three buttons:
+**Cancel** (selected by default), **Restart**, **Power off**. `left`/`right`
+move, `accept` acts, `back` = Cancel. Commands come from `Config.power`
+(`["systemctl","reboot"]`, `["systemctl","poweroff"]`). In local dev mode they
+are replaced by `["true"]` so testing never powers off the laptop.
+**[VERIFY-PI]** that `systemctl poweroff` works without sudo for the active local
+session on Pi OS (logind normally allows it); otherwise `make setup` installs a
+polkit rule for the `lounge` user.
+
+### 7.4 Clock
+
+`SystemClock` (precision: minutes). `ui.clock` (bool) and `ui.clock24h` (bool).
+
+---
+
+## 8. Settings screen
+
+A simple list (same navigation rules as the file browser). `accept` on an entry
+opens its value picker (an inline list); `accept` in the picker applies, `back`
+cancels. Changes are written to `~/.config/lounge/settings.json` and override
+`config.js` defaults.
+
+| Entry | Options | Notes |
+|---|---|---|
+| Display mode | `lounge-apply-display --list` output (e.g. `3840x2160@60`, `3840x2160@30`, `1920x1080@60`); fallback to `Config.display.modes` when the list is unavailable | applied with confirmation (8.1) |
+| Display scale | `1`, `1.25`, `1.5`, `2` | applied with confirmation (8.1) |
+| Start directory | pick mode of the file browser | saves the path |
+| Browser start page | `Config.browser.startPages` (label + URL) | arbitrary URL: edit `settings.json` |
+| Accent color | presets from `Config.theme.accents` | live |
+| Font size | Small / Medium / Large (0.85 / 1.0 / 1.2 × base) | live |
+| About | launcher version, Quickshell version, hostname, IP address | read-only, from `lounge-info` |
+
+### 8.1 Display change with confirmation
+
+1. The new value is applied with `lounge-apply-display <mode> <scale>`
+   (settings are **not** written yet).
+2. `ConfirmDisplayDialog` asks "Keep this display setting?" with a 15 s
+   countdown (`display.confirmSeconds`). Buttons: **Revert** (default) and
+   **Keep**.
+3. Keep → value saved to `settings.json`. Revert, `back` or timeout → the
+   previous values are re-applied with `lounge-apply-display <old> <old>`.
+
+This protects against a black screen after choosing a mode the TV does not
+support (the user just waits 15 s).
+
+### 8.2 settings.json
+
+- Path: `~/.config/lounge/settings.json` (`$LOUNGE_SETTINGS` override).
+- Read and written with Quickshell `FileView` (`setText`, `atomicWrites: true`,
+  `watchChanges: true` — external edits over SSH apply live).
+- A missing file means "all defaults". An unparsable file is logged as an
+  error and treated as empty (never overwritten until the user changes a value).
+- Shape (all keys optional; any key from `config.js` may be overridden,
+  objects are deep-merged, arrays replaced):
+
+```json
+{
+  "display": { "mode": "3840x2160@30", "scale": 2 },
+  "video":   { "startDir": "/home/pi/Videos" },
+  "browser": { "startUrl": "https://www.youtube.com/tv" },
+  "theme":   { "accent": "#4fc3f7", "fontScale": 1.0 },
+  "dev":     { "fakeApps": false }
 }
 ```
 
-- `launchById(appId, arg)` buduje komendę z listy aplikacji w `config.js` (`arg` to np. ścieżka pliku). Dla `appId == "fake"` (tylko gdy `dev.fakeApps = true`) uruchamia `sleep <arg>`, co służy testom pipeline'u bez prawdziwych aplikacji.
-- Komendy podawaj jako **tablicę argumentów**, nie string do powłoki (spacje i polskie znaki w nazwach plików).
-- Przeglądarki potrafią przekazać okno istniejącemu procesowi i od razu się zakończyć. Dla Chromium użyj osobnego `--user-data-dir` (czysty profil), dla Firefoksa `--no-remote` z osobnym profilem. **[WERYFIKUJ, że proces żyje do zamknięcia okna]**
-
-### Komendy aplikacji (domyślne, w `config.js`)
-
-| Aplikacja | Komenda (argumenty za `lounge-run <id>`) |
-|---|---|
-| VLC | `vlc --fullscreen --play-and-exit --no-video-title-show <ścieżka>` |
-| Przeglądarka | `chromium --kiosk --ozone-platform=wayland --user-data-dir=<profil> --no-first-run --disable-session-crashed-bubble <url>` |
-
-Skalowanie UI przeglądarki pochodzi od kompozytora (sekcja 10), bez `--force-device-scale-factor`.
-
-### Home: przepływ
-1. Użytkownik wciska Home na pilocie.
-2. labwc wykonuje `quickshell -c lounge ipc call app home`.
-3. Jeśli aplikacja działa: `lounge-stop`, a po zakończeniu procesu launcher wraca do poprzedniego widoku (katalog i zaznaczenie zachowane).
-4. Jeśli nic nie działa: launcher przechodzi do ekranu głównego z dowolnego widoku (file manager, ustawienia).
-5. Awaryjnie, gdy launcher nie odpowiada: `Alt+Home` wykonuje `lounge-stop` bezpośrednio, a `Alt+F4` zamyka okno z fokusem.
-
 ---
 
-## 6. File manager
+## 9. Configuration and theme
 
-### Źródło danych
-`FolderListModel` z `Qt.labs.folderlistmodel` **[WERYFIKUJ, że działa pod Quickshellem]**. Jeśli nie, alternatywa: `Process` z `find` lub `ls` i parsowanie, albo mały skrypt zwracający JSON.
+### 9.1 Layers
 
-### Zachowanie
-- Katalog startowy z ustawień (domyślnie `~/Videos`). Dodatkowo skróty do punktów montowania USB (`/media/<user>`, `/run/media/<user>`).
-- Najpierw katalogi, potem pliki, sortowanie alfabetyczne bez rozróżniania wielkości liter.
-- Tylko katalogi i pliki wideo (filtr rozszerzeń w `config.js`: `mkv, mp4, avi, mov, webm, m4v, ts, mpg, mpeg, wmv`). Pliki ukryte domyślnie ukryte.
-- Pierwszy wiersz to `..` (w katalogu startowym wraca do menu).
-- `Enter` na katalogu: wejście. Na pliku: `AppRunner.launch("vlc", [...])`.
-- `Back`: katalog nadrzędny; w katalogu startowym: powrót do menu. `Home`: zawsze ekran główny.
-- Pamięć pozycji: dla każdego odwiedzonego katalogu zapamiętaj zaznaczenie i przywróć je po powrocie z VLC.
-- Pasek ścieżki na górze (breadcrumb), liczba elementów i podpowiedź klawiszy na dole.
-- Długie nazwy: elide w środku, pełna nazwa zaznaczonego elementu w osobnej linii.
-- Pusty katalog: komunikat „Brak plików wideo”.
+1. `shell/config.js` — defaults, deployed with the code.
+2. `~/.config/lounge/settings.json` — user settings, **never overwritten by a
+   deploy** (it lives outside the synced directory).
+3. Environment (local dev only): `LOUNGE_DEV=1` forces `dev.fakeApps = true`
+   and safe power commands; `LOUNGE_SETTINGS` relocates settings.json.
 
-### Układ
-Monospace, jeden wiersz to jeden wpis, ikony tekstowe (`[D]` i `[V]`), wyraźne podświetlenie zaznaczenia.
+`Config.qml` exposes the merged result as properties (`apps`, `video`, `keys`,
+`input`, `ui`, `theme`, `display`, `browser`, `power`, `dev`) that update live
+when settings change.
 
----
-
-## 7. Menu główne
-
-### Układ
-
-```
-┌────────────────────────────────────────────┐
-│                          20:45   (⚙)  (⏻)  │   ikony małe, okrągłe, w rogu
-│                                            │
-│        ┌────────────┐  ┌────────────┐      │
-│        │Przeglądarka│  │   Pliki    │      │   kafle duże, tylko aplikacje
-│        └────────────┘  └────────────┘      │
-└────────────────────────────────────────────┘
-```
-
-- Duże kafle są **tylko dla aplikacji** (lista z `config.js`). Domyślnie: Przeglądarka, Pliki.
-- Małe okrągłe ikony w prawym górnym rogu, obok zegara: **Ustawienia** i **Wyłącz**. Kolejność: zegar, ustawienia, wyłącz.
-
-### Nawigacja z pilota
-- Dwie strefy fokusu: `tiles` i `corner`. Strzałka w górę z kafli przechodzi do rzędu ikon (zapamiętana ostatnia ikona), strzałka w dół wraca do kafli.
-- W rzędzie ikon działają strzałki lewo i prawo. Zaznaczona ikona dostaje tę samą ramkę akcentu co kafel.
-- `Enter` aktywuje element. `Back` w menu głównym nic nie robi.
-
-### PowerDialog
-`Enter` na ikonie Wyłącz otwiera małe okno z trzema przyciskami: **Anuluj** (domyślnie zaznaczony), **Restart**, **Wyłącz**. Akcje: `systemctl reboot` i `systemctl poweroff` przez `Process`. **[WERYFIKUJ, czy działa bez sudo dla aktywnej sesji lokalnej na Pi OS; jeśli nie, potrzebna reguła polkit]**
-
-Zegar w rogu: `SystemClock` z Quickshella (konfigurowalny: włączony lub wyłączony, format 24h).
-
----
-
-## 8. Ekran ustawień
-
-Prosta lista pozycji (te same zasady nawigacji co file manager). Zmiany są zapisywane do `~/.config/lounge/settings.json` i mają pierwszeństwo przed wartościami domyślnymi z `config.js`.
-
-| Pozycja | Opcje | Uwagi |
-|---|---|---|
-| Ekran: tryb | lista z `wlr-randr` (np. 3840x2160@30, 3840x2160@60, 1920x1080@60) | zastosowanie z potwierdzeniem, patrz niżej |
-| Ekran: skala | 1, 1.5, 2 | jak wyżej |
-| Katalog startowy | wybór katalogu w trybie przeglądania | po wyborze zapis ścieżki |
-| Adres startowy przeglądarki | wybór z listy zdefiniowanej w `config.js` | klawiatura ekranowa jest poza MVP; dowolny adres przez edycję pliku lub SSH |
-| Motyw | kolor akcentu (kilka gotowych), rozmiar czcionki (mały, średni, duży) | zmiana na żywo |
-| O systemie | wersja launchera, wersja Quickshella, nazwa hosta, adres IP | tylko odczyt |
-
-**Zmiana trybu lub skali ekranu**: po zastosowaniu (`lounge-apply-display`) pojawia się okno „Zachować to ustawienie?” z odliczaniem 15 s. Brak potwierdzenia lub brak obrazu przywraca poprzednie ustawienie. To zabezpiecza przed czarnym ekranem po wyborze trybu nieobsługiwanego przez telewizor.
-
-Zapis `settings.json`: `FileView` z Quickshella **[WERYFIKUJ API zapisu]**, w razie problemów `Process` z `tee`.
-
-`lounge-apply-display` to krótki skrypt powłoki: czyta `settings.json` przez `jq` (domyślnie 3840x2160@30Hz, skala 2), wybiera pierwsze wyjście z `wlr-randr` i ustawia tryb oraz skalę. Wywoływany z autostartu labwc i z ekranu ustawień. **[WERYFIKUJ format trybu w `wlr-randr`: `@30Hz` czy `@30`]**
-
----
-
-## 9. Konfiguracja i motyw
-
-### Warstwy konfiguracji
-1. `shell/config.js`: domyślne wartości, wdrażane razem z kodem.
-2. `~/.config/lounge/settings.json`: ustawienia użytkownika z ekranu ustawień, **nie nadpisywane przez deploy**.
-
-### `config.js` (struktura)
+### 9.2 `config.js` structure
 
 ```js
 .pragma library
 
 var apps = [
-  { id: "browser", label: "Przeglądarka", icon: "world",
-    cmd: ["chromium", "--kiosk", "--ozone-platform=wayland",
-          "--user-data-dir=/home/pi/.config/lounge/chromium",
-          "--no-first-run", "--disable-session-crashed-bubble"],
-    args: ["https://start.example"] },          // adres z ustawień ma pierwszeństwo
-  { id: "files", label: "Pliki", icon: "folder", view: "files" }
-  // nowa aplikacja to jeden wpis: id, label, icon, cmd, args
+  { id: "browser", label: "Browser", icon: "globe", cmd: [/* chromium ... */], args: [] },
+  { id: "files",   label: "Files",   icon: "folder", view: "files" }
+  // a new tile is one entry: id, label, icon, cmd (+ args) or view
 ];
-
-var video = { extensions: ["mkv","mp4","avi","mov","webm","m4v","ts","mpg","mpeg","wmv"],
-              startDir: "~/Videos", showHidden: false,
-              player: ["vlc","--fullscreen","--play-and-exit","--no-video-title-show"] };
-
-var keys  = { home: ["XF86HomePage"], back: ["Escape","BackSpace","XF86Back"] };
-var input = { debounceMs: 300 };
-var ui    = { clock: true, clock24h: true, layout: "row" };   // row lub grid
-var dev   = { fakeApps: false };                               // tryb testowy
+var video   = { extensions: ["mkv","mp4","avi","mov","webm","m4v","ts","mpg","mpeg","wmv"],
+                startDir: "~/Videos", showHidden: false,
+                player: ["vlc","--fullscreen","--play-and-exit","--no-video-title-show","--no-qt-privacy-ask"],
+                mountRoots: ["/media/$USER", "/run/media/$USER"] };
+var browser = { startUrl: "https://www.youtube.com/tv", startPages: [ {label, url}, ... ] };
+var keys    = { up: ["Up"], down: ["Down"], left: ["Left"], right: ["Right"],
+                accept: ["Return","Enter","Space"], back: ["Escape","Backspace","Back"],
+                pageUp: ["PageUp"], pageDown: ["PageDown"], home: ["HomePage"] };
+var input   = { debounceMs: 300 };
+var ui      = { clock: true, clock24h: true, layout: "row", gridColumns: 4, background: "" };
+var theme   = { accent: "#4fc3f7", accents: [...], fontScale: 1.0, ... };
+var display = { mode: "3840x2160@30", scale: 2, confirmSeconds: 15, modes: [...], scales: [1,1.25,1.5,2] };
+var power   = { reboot: ["systemctl","reboot"], poweroff: ["systemctl","poweroff"] };
+var dev     = { fakeApps: false };
 ```
 
-### `Theme.qml`
-Jeden singleton z wartościami: kolor tła, kolor kafla, kolor akcentu (ramka zaznaczenia), kolor tekstu i tekstu drugorzędnego, rodziny czcionek (UI i monospace), rozmiary czcionek, promień zaokrąglenia, odstępy i rozmiary kafli. Wszystkie wymiary w pikselach logicznych, przeliczane przez jedną jednostkę (`Theme.unit`).
+### 9.3 `Theme.qml`
 
-### Co można konfigurować
-- **Motyw**: kolory, czcionki, rozmiary kafli i odstępów (`Theme.qml`).
-- **Aplikacje**: lista kafli (`config.js`), np. YouTube jako kiosk w przeglądarce.
-- **File manager**: katalog startowy, filtr rozszerzeń, ukryte pliki.
-- **Zachowanie**: adres startowy przeglądarki, klawisze, debounce, zegar.
-- **Układ**: kafle w rzędzie lub siatce, tło jednolite lub obraz.
+One singleton: background, tile, tile-selected, accent, text, secondary text,
+danger colors; UI and monospace font families; font sizes; corner radius;
+spacing; tile and icon sizes. All dimensions are logical pixels derived from a
+single unit `Theme.unit`, which follows the window height
+(`unit = window.height / 135`, i.e. 8 px at 1080 logical px). Font sizes are
+additionally multiplied by `theme.fontScale`.
 
-Ikony: własne pliki SVG w `shell/assets/icons/` (białe, bez zależności od czcionki ikon na Pi).
+### 9.4 What can be configured
 
----
+- **Theme**: accent (presets + any hex in settings.json), font scale, base colors.
+- **Applications**: tile list (e.g. YouTube as a second kiosk browser tile).
+- **File browser**: start directory, extension filter, hidden files, mount roots.
+- **Behaviour**: browser start page, keys, debounce, clock.
+- **Layout**: tiles in a row or a grid; solid or image background.
 
-## 10. Skalowanie i 4K
-
-- Skala wyjścia ustawiana w kompozytorze: `wlr-randr --output <wyjście> --mode 3840x2160@30Hz --scale 2`. Realizuje to `lounge-apply-display` na podstawie `settings.json`.
-- Start: skala 2, czyli logicznie 1920x1080. Quickshell, VLC i przeglądarka dostają skalę od kompozytora.
-- UI projektuj w pikselach logicznych: minimalna czcionka listy ok. 28–32 px, kafle duże, odstępy hojne, a ikony w rogu mimo małego rozmiaru czytelne z kanapy (średnica min. ok. 48 px logicznych).
-- Wybór 4K@60, 4K@30 lub 1080p zależy od kabla i telewizora. Parametry trzymane w jednym miejscu (`settings.json`).
-- Nie zakładaj stałej rozdzielczości w QML: używaj rozmiaru okna i `Theme.unit`.
+Icons: own SVG files in `shell/assets/icons/` (white strokes), referenced by
+name (`globe`, `folder`, `settings`, `power`, `play`, `youtube`, `app`).
 
 ---
 
-## 11. Pipeline deweloperski i testowy (SSH → Raspberry Pi)
+## 10. Scaling and 4K
 
-### Założenia
-- Kod powstaje na laptopie lub stacjonarce. **Wszystkie testy uruchamiają się na Pi**, na prawdziwym ekranie TV, przez SSH.
-- Szybka pętla: zapis pliku, `rsync`, a **Quickshell przeładowuje się sam** (hot reload) w mniej niż sekundę. Restart procesu nie jest potrzebny przy zmianach QML. **[WERYFIKUJ, że obserwowanie plików jest włączone domyślnie i obejmuje wszystkie pliki katalogu konfiguracji, także singletony i `qmldir`; jeśli nie, restart usługi]**
-- Launcher działa jako usługa **systemd --user** (`lounge.service`): logi przez `journalctl`, restart jednym poleceniem, automatyczny restart po awarii.
-- Konfiguracja systemowa (labwc, usługa, skrypty pomocnicze) wdrażana osobną komendą, bo zmienia się rzadziej niż QML.
+- Output scale is set in the compositor:
+  `wlr-randr --output <out> --mode 3840x2160@30Hz --scale 2`, performed by
+  `lounge-apply-display` from `settings.json`.
+- Default: scale 2, i.e. 1920×1080 logical. Quickshell, VLC and Chromium all get
+  the scale from the compositor (fractional-scale / buffer-scale), so they
+  render sharply at native 4K.
+- Design in logical pixels: list font ≥ 28–32 px, large tiles, generous
+  spacing, corner icons ≥ 48 px.
+- 4K@60 vs 4K@30 vs 1080p depends on cable and TV; stored in one place
+  (`settings.json`).
+- Never assume a fixed resolution in QML: use the window size and `Theme.unit`.
 
-### Konfiguracja połączenia
-Plik `deploy/pi.env` (w `.gitignore`, wzór w `pi.env.example`) zawiera: `PI_HOST` (np. `lounge.local`), `PI_USER`, nazwę konfiguracji Quickshella (`lounge`), nazwę gniazda Wayland (`WAYLAND_DISPLAY_NAME`, zwykle `wayland-0`), oczekiwaną skalę ekranu do testów, wersję Quickshella do zbudowania (`QS_REF`: tag lub commit), dodatkowe opcje CMake i liczbę równoległych zadań budowania.
+---
 
-Wspólny moduł skryptów (`lib.sh`) wczytuje ten plik i udostępnia trzy funkcje: komenda na Pi bez tty, komenda na Pi z tty (dla `sudo`) oraz komenda na Pi z dostępem do sesji graficznej (ustawia `XDG_RUNTIME_DIR=/run/user/$(id -u)` i `WAYLAND_DISPLAY`). Wszystkie wywołania SSH korzystają ze współdzielonego połączenia (`ControlMaster=auto`, `ControlPersist=10m`), więc kolejne komendy są szybkie.
+## 11. Development and deployment pipeline (laptop → SSH → Pi)
 
-### Wymagane komendy (Makefile z prefiksem recept zamiast tabulatora, wywołujące skrypty z `deploy/scripts/`)
+### 11.1 Principles
 
-| Komenda | Wymagane działanie |
+- Code is written on the laptop. **Full acceptance testing happens on the Pi**,
+  on the real TV, over SSH. A local mode (§12) covers fast iteration and
+  automated tests without the Pi.
+- Fast loop: save → `rsync` → Quickshell hot-reloads itself in under a second.
+  Quickshell watches every file it loaded from the config directory
+  (`Quickshell.watchFiles`, default `true`), including singletons and `qmldir`.
+  **[VERIFY-PI]** that changes to `qmldir` are picked up; if not,
+  `make restart`.
+- The launcher runs as a **systemd --user** service (`lounge.service`): logs in
+  `journalctl`, one-command restart, automatic restart after a crash.
+- System configuration (labwc, service, helper scripts) is deployed by a
+  separate command (`make system`) because it changes rarely.
+
+### 11.2 Connection settings — `deploy/pi.env`
+
+Git-ignored; template `deploy/pi.env.example`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PI_HOST` | `lounge.local` | Hostname/IP of the Pi |
+| `PI_USER` | `pi` | SSH user (also the autologin user) |
+| `QS_CONFIG` | `lounge` | Quickshell config name |
+| `WAYLAND_DISPLAY_NAME` | `wayland-0` | Wayland socket name in `/run/user/<uid>` |
+| `EXPECTED_SCALE` | `2` | Scale checked by `make smoke` |
+| `QS_REPO` | `https://git.outfoxxed.me/quickshell/quickshell.git` | Quickshell sources |
+| `QS_REF` | `v0.3.2` | Tag or commit to build |
+| `QS_CMAKE_OPTS` | *(empty)* | Extra CMake options (e.g. `-DCRASH_REPORTER=OFF`) |
+| `QS_JOBS` | `3` | Parallel build jobs (limit to avoid OOM) |
+
+### 11.3 `deploy/scripts/lib.sh`
+
+Loads `pi.env` (fails with a helpful message if missing), defines SSH options
+with a shared connection (`ControlMaster=auto`,
+`ControlPath=~/.ssh/lounge-%r@%h:%p`, `ControlPersist=10m`) and three functions:
+
+- `pi_run <cmd>` — command on the Pi without a tty,
+- `pi_tty <cmd>` — command with a tty (for `sudo` prompts),
+- `pi_gui <cmd>` — command with access to the graphical session
+  (`XDG_RUNTIME_DIR=/run/user/$(id -u)`, `WAYLAND_DISPLAY=$WAYLAND_DISPLAY_NAME`).
+
+Plus helpers `ok`/`fail`/`info` for consistent output.
+
+### 11.4 Make targets
+
+The Makefile uses `.RECIPEPREFIX = >` (no tabs), `help` is the default goal and
+lists targets from `## comments`.
+
+| Target | Behaviour |
 |---|---|
-| `make setup` | Jednorazowa konfiguracja Pi: instalacja pakietów (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, ccache, git, cmake, ninja, narzędzia i nagłówki Qt6 wraz z wersjami `-private-dev` dla base, declarative i wayland, shadertools, libwayland, wayland-protocols, spirv-tools, libinput-tools; **[WERYFIKUJ nazwy pakietów pod wersję Pi OS]**), wdrożenie konfiguracji systemowej, ustawienie autologinu na konsoli (`raspi-config nonint do_boot_behaviour B2`) i dopisanie do `~/.bash_profile` fragmentu `exec labwc` tylko dla tty1, bez sesji SSH i bez istniejącej sesji Wayland. Dopisanie jest idempotentne (znacznik w pliku) |
-| `make build-qs` | Wysyła skrypt budujący na Pi i uruchamia go z tty: klon repozytorium Quickshella (**[WERYFIKUJ adres]**), checkout `QS_REF`, `cmake -GNinja` z `RelWithDebInfo` i `ccache`, budowanie z ograniczoną liczbą zadań (domyślnie 3, żeby uniknąć OOM), `sudo cmake --install`, zapis commita do `~/.lounge-quickshell.rev` |
-| `make sync` | Jednorazowy `rsync -az --delete` katalogu `shell/` do `~/.config/quickshell/lounge/` (bez plików edytorów i `.git`). `settings.json` leży poza tym katalogiem, więc nie jest nadpisywany |
-| `make watch` | Pierwszy sync, a potem sync po każdej zmianie w `shell/` (`inotifywait -r` na zdarzeniach zapisu, tworzenia, usuwania i przenoszenia, z krótkim opóźnieniem ok. 150 ms). Błąd synchronizacji nie przerywa pętli |
-| `make logs` | `journalctl --user -u lounge.service -f` z Pi, domyślnie z ostatnimi 100 liniami |
-| `make restart` | `systemctl --user restart lounge.service` i potwierdzenie stanu |
-| `make system` | Wdraża `deploy/pi/*`: labwc do `~/.config/labwc/`, usługę do `~/.config/systemd/user/`, skrypty pomocnicze do `~/.local/bin/` (wykonywalne), `daemon-reload`, a potem SIGHUP do labwc (przeładowanie `rc.xml`; **[WERYFIKUJ]**). Zmiana `autostart` wymaga nowej sesji |
-| `make session` | Kończy proces labwc; autologin na tty1 startuje sesję od nowa, więc wykonuje się `autostart` |
-| `make shot` | Wykonuje zrzut ekranu na Pi (`grim`, z użyciem funkcji sesji graficznej) i kopiuje go przez `scp` do pliku `shot-<czas>.png` |
-| `make smoke` | Szybki test stanu systemu (poniżej) |
-| `make test` | Test blokady jednej instancji przez IPC (poniżej) |
-| `make stop-app` | Odpowiednik Home: `quickshell -c lounge ipc call app home` na Pi |
-| `make keys` | `sudo libinput debug-events --show-keycodes` na Pi z tty, do odczytu kodów klawiszy z pilota |
-| `make ssh` | Interaktywny shell na Pi przez współdzielone połączenie |
-| `make help` | Lista komend z opisami |
+| `make setup` | One-time Pi setup over `pi_tty`: install packages (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, ccache, git, cmake, ninja-build, pkg-config, Qt6 base/declarative/wayland/svg/shadertools dev packages including the `-private-dev` variants, libwayland, wayland-protocols, spirv-tools, libinput-tools, libcli11-dev, libjemalloc-dev, libdrm/gbm dev, libpipewire dev, libpam dev, libpolkit dev). Package names target Trixie **[VERIFY-PI]**. Then `make system`, console autologin (`raspi-config nonint do_boot_behaviour B2`), and an idempotent append of the profile snippet to `~/.bash_profile` (marker comment). |
+| `make build-qs` | Uploads `deploy/pi/build-quickshell.sh` and runs it with a tty: clone/fetch `QS_REPO` into `~/src/quickshell`, checkout `QS_REF`, `cmake -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DDISTRIBUTOR="lounge-shell" $QS_CMAKE_OPTS`, `cmake --build -j$QS_JOBS`, `sudo cmake --install`, write the commit hash to `~/.lounge-quickshell.rev`. |
+| `make sync` | `rsync -az --delete` of `shell/` to `~/.config/quickshell/$QS_CONFIG/` (excludes editor files, `.git`, `*.qmlc`). |
+| `make watch` | Initial sync, then sync on every change in `shell/` (`inotifywait -r -m` on close_write, create, delete, move; ~150 ms debounce). A sync error is printed and does not stop the loop. |
+| `make logs` | `journalctl --user -u lounge.service -f -n 100` on the Pi. |
+| `make restart` | `systemctl --user restart lounge.service`, then prints `is-active`. |
+| `make system` | Deploys `deploy/pi/*`: labwc files → `~/.config/labwc/`, service → `~/.config/systemd/user/`, `bin/*` → `~/.local/bin/` (mode 755), `daemon-reload`, then `labwc --reconfigure` (reloads `rc.xml`; falls back to SIGHUP). `autostart` changes require `make session`. |
+| `make session` | Kills labwc; tty1 autologin starts a new session, so `autostart` runs again. |
+| `make shot` | `grim` screenshot on the Pi (via `pi_gui`), copied with `scp` to `shot-<timestamp>.png`. |
+| `make smoke` | System health check (§13.2). |
+| `make test` | Single-instance lock test over IPC on the Pi (§13.3). |
+| `make stop-app` | Equivalent of Home: `quickshell -c lounge ipc call app home` on the Pi. |
+| `make keys` | `sudo libinput debug-events --show-keycodes` on the Pi (tty). |
+| `make ssh` | Interactive shell on the Pi over the shared connection. |
+| `make help` | Lists targets with descriptions. |
 
-### Pliki wdrażane na Pi (wymagania)
+Local targets are listed in §12 and §13.
 
-**`lounge.service`** (systemd, użytkownika): typ `simple`, `ExecStart=/usr/local/bin/quickshell -c lounge`, `Environment=QT_QPA_PLATFORM=wayland`, `Restart=always`, `RestartSec=1`, `KillMode=control-group`, `StartLimitIntervalSec=0`. Usługa nie jest włączana do automatycznego startu, bo potrzebuje środowiska Wayland; uruchamia ją `autostart` labwc.
+### 11.5 Files installed on the Pi
 
-**`labwc/autostart`**: importuje `WAYLAND_DISPLAY` do środowiska systemd (`systemctl --user import-environment` oraz `dbus-update-activation-environment --systemd`), wywołuje `lounge-apply-display`, a na końcu `systemctl --user restart lounge.service`.
+**`lounge.service`** (`~/.config/systemd/user/`):
+`Type=simple`, `ExecStart=/usr/local/bin/quickshell -c lounge`,
+`Environment=QT_QPA_PLATFORM=wayland`,
+`Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin`,
+`Restart=always`, `RestartSec=1`, `KillMode=control-group`,
+`StartLimitIntervalSec=0` (in `[Unit]`). The service is not enabled for
+automatic start (it needs the Wayland environment); labwc's `autostart` starts it.
 
-**`labwc/rc.xml`** (**[WERYFIKUJ składnię pod zainstalowaną wersję labwc, `man labwc-config`]**): bez dekoracji okien i bez przerw między oknami, fokus nie podąża za myszą, skróty: `XF86HomePage` wykonuje `quickshell -c lounge ipc call app home`, `Alt+Home` wykonuje `lounge-stop`, `Alt+F4` zamyka okno z fokusem, reguła dla wszystkich okien: bez dekoracji i maksymalizacja.
+**`labwc/autostart`**: `systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP`,
+`dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP`,
+`lounge-apply-display`, then `systemctl --user restart lounge.service`.
 
-**Skrypty pomocnicze** (`lounge-run`, `lounge-stop`, `lounge-status`, `lounge-apply-display`): zachowanie opisane w sekcjach 5 i 8.
+**`labwc/rc.xml`** **[VERIFY-PI]** against `man labwc-config` of the installed
+version: no server-side decorations, zero gaps, focus does not follow the mouse,
+keybinds `XF86HomePage` → `quickshell -c lounge ipc call app home`,
+`A-Home` → `lounge-stop`, `A-F4` → `Close`; a window rule for all windows
+(`identifier="*"`): `serverDecoration="no"` and action `Maximize`.
 
-### Typowy dzień pracy
-1. `make watch` w jednym terminalu, `make logs` w drugim.
-2. Edycja w `shell/`, wynik widać od razu na TV. Błędy QML trafiają do logu (Quickshell pokazuje też nakładkę z błędem na ekranie).
-3. Test sterowania airmouse na prawdziwym telewizorze.
-4. Zmiana labwc, usługi lub skryptów: `make system`, a przy zmianach `autostart` także `make session`.
-5. Przed commitem: `make smoke` i `make test`.
+**`profile/bash_profile.snippet`**: on tty1 only, not over SSH, and only when no
+Wayland session is running: `export PATH="$HOME/.local/bin:$PATH"; exec labwc`.
 
-### Testy
+### 11.6 Daily workflow
 
-**`make smoke`** (kod wyjścia 0 oznacza sukces; każda kontrola drukuje `ok` lub `FAIL`):
-- połączenie SSH,
-- działanie procesu labwc,
-- istnienie gniazda Wayland w `/run/user/<uid>/`,
-- aktywność `lounge.service`,
-- działanie procesu `quickshell`,
-- brak linii z `ERROR` w logu usługi z ostatnich 2 minut,
-- skala ekranu zgodna z oczekiwaną (`wlr-randr`),
-- możliwość wykonania zrzutu ekranu.
+1. `make watch` in one terminal, `make logs` in another.
+2. Edit `shell/`, the result is visible on the TV immediately. QML errors go to
+   the log (Quickshell also shows an on-screen error popup).
+3. Test the remote on the real TV.
+4. labwc/service/script changes: `make system` (+ `make session` for `autostart`).
+5. Before a commit: `make check` locally, then `make smoke` and `make test` on the Pi.
 
-**`make test`** (blokada jednej instancji; wymaga `IpcHandler` z sekcji 5 i `dev.fakeApps = true`). Test woła IPC i porównuje odpowiedzi:
-1. po `home` i chwili oczekiwania stan to `idle`,
-2. `launch fake 30` zwraca `true`,
-3. drugie `launch fake 30` zwraca `false`,
-4. `status` zwraca `running:fake`,
-5. po `home` i kilku sekundach `status` zwraca `idle`.
+### 11.7 Deployment rules
 
-**Testy ręczne na TV**: lista akceptacyjna w sekcji 12 (nawigacja airmouse, odtwarzanie wideo, przeglądarka, Home, ustawienia, wyłączanie).
+- Do not deploy QML while VLC is playing if you are testing state: hot reload
+  creates a new launcher generation. State is adopted via `lounge-status`, but
+  results can be confusing.
+- Quickshell version is pinned with `QS_REF`; the actual commit is recorded on
+  the Pi in `~/.lounge-quickshell.rev`.
+- Rollback: `git checkout <commit>` on the laptop and `make sync`.
+- `deploy/pi.env` is git-ignored (Pi address and user never land in the repo).
 
-**Zrzuty ekranu** (`make shot`) pozwalają porównywać wygląd UI między zmianami bez fotografowania telewizora.
+### 11.8 Troubleshooting
 
-### Zasady wdrożeń
-- Nie wdrażaj QML w trakcie działania VLC: hot reload tworzy nowe obiekty launchera. Stan jest adoptowany z `lounge-status`, ale testowanie w trakcie odtwarzania może dawać mylące wyniki.
-- Wersja Quickshella jest przypięta przez `QS_REF` w `pi.env`. Faktyczny commit zapisuje się na Pi w `~/.lounge-quickshell.rev`.
-- Rollback: `git checkout <commit>` na maszynie deweloperskiej i `make sync`.
-- `deploy/pi.env` jest w `.gitignore` (adres Pi i użytkownik nie trafiają do repozytorium).
-
-### Typowe problemy
-| Objaw | Co sprawdzić |
+| Symptom | What to check |
 |---|---|
-| `make logs` nic nie pokazuje | użytkownik w grupie `systemd-journal`; czy usługa została uruchomiona (`systemctl --user status lounge`) |
-| `ipc call` zwraca błąd połączenia | czy launcher działa, czy nazwa konfiguracji zgadza się z `-c lounge`, czy `XDG_RUNTIME_DIR` jest ustawione |
-| `grim` lub `wlr-randr` nie widzą wyświetlacza | nazwa gniazda (`ls /run/user/1000`) i `WAYLAND_DISPLAY_NAME` w `pi.env` |
-| Usługa nie startuje po restarcie Pi | autostart labwc musi zaimportować `WAYLAND_DISPLAY` do środowiska systemd |
-| Home nie reaguje | kod klawisza (`make keys`), składnia `rc.xml`, awaryjnie `Alt+Home` |
-| Build Quickshella kończy się OOM | zmniejsz liczbę równoległych zadań w `pi.env` |
+| `make logs` shows nothing | User in group `systemd-journal`; was the service started (`systemctl --user status lounge`) |
+| `ipc call` connection error | Is the launcher running; config name matches `-c lounge`; `XDG_RUNTIME_DIR` set |
+| `grim`/`wlr-randr` cannot see the display | Socket name (`ls /run/user/1000`) vs `WAYLAND_DISPLAY_NAME` |
+| Service does not start after reboot | labwc `autostart` must import `WAYLAND_DISPLAY` into systemd |
+| Home does nothing | Key code (`make keys`), `rc.xml` syntax, fallback `Alt+Home` |
+| Quickshell build OOM | Lower `QS_JOBS` |
+| App starts and the launcher immediately returns | The app forked and exited (browser handing off to an existing process); check `--user-data-dir` |
 
 ---
 
-## 12. Kryteria akceptacji
+## 12. Local development mode (laptop)
 
-1. Po starcie Pi bez klawiatury i logowania pojawia się menu główne na całym ekranie 4K, czytelne z kanapy.
-2. Cała nawigacja działa samymi strzałkami, Enterem i Backiem z airmouse; mysz działa jako dodatek.
-3. Menu ma dwa duże kafle aplikacji oraz małe ikony Ustawienia i Wyłącz w rogu; dojście do ikon strzałką w górę.
-4. File manager: wejście w podkatalog i powrót Backiem aż do menu; zapamiętane zaznaczenie.
-5. Enter na pliku wideo odpala VLC na pełnym ekranie; po filmie lub zamknięciu wraca się do tego samego katalogu i zaznaczenia.
-6. **Home zamyka VLC lub przeglądarkę i wraca do ekranu głównego**; Back w przeglądarce cofa stronę. Home bez aplikacji wraca do menu z dowolnego widoku.
-7. Gdy działa aplikacja, nie da się uruchomić drugiej ani drugiej instancji tej samej (w tym przy szybkim wielokrotnym Enterze oraz po przeładowaniu launchera).
-8. Ikona Wyłącz otwiera potwierdzenie z domyślnym „Anuluj”; „Wyłącz” wyłącza system.
-9. Ustawienia: zmiana skali lub trybu z 15-sekundowym potwierdzeniem i automatycznym cofnięciem; ustawienia przetrwają restart.
-10. Zmiana koloru akcentu lub dodanie kafla w `config.js` jest widoczna bez zmian w kodzie QML.
-11. Awaria Quickshella powoduje jego restart w ciągu kilku sekund (systemd).
-12. UI jest ostre i spójne w rozmiarze między launcherem a aplikacjami.
-13. Pipeline: `make watch` wdraża zmianę QML w mniej niż 2 sekundy i jest ona widoczna na TV bez restartu; `make smoke` i `make test` przechodzą.
+The dev laptop (Arch Linux, Quickshell 0.3.2, Wayland session) can run the
+launcher directly from the repository. Nothing in local mode touches the Pi.
 
----
-
-## 13. Plan prac
-
-0. **Pipeline i przygotowanie Pi**: `pi.env`, `make setup`, `make build-qs`, pusty `shell.qml` z napisem testowym widocznym na TV, `make watch` i `make logs`. Weryfikacja `make smoke`.
-1. **Szkielet launchera**: `shell.qml`, `Theme`, `MainMenu` (kafle, ikony w rogu, strefy fokusu), nawigacja klawiszami.
-2. **FileBrowser**: model, nawigacja, pamięć pozycji, filtry.
-3. **AppRunner**: `lounge-run`, blokada, adopcja stanu, IPC (`home`, `status`, `launch`), tryb `fakeApps`; `make test`.
-4. **VLC i przeglądarka**: prawdziwe komendy, zachowanie procesu przy zamknięciu, Home przez labwc (kod klawisza z `make keys`).
-5. **PowerDialog i ustawienia**: potwierdzenie wyłączenia, `settings.json`, ekran ustawień, zmiana ekranu z cofnięciem.
-6. **Konfiguracja i motyw**: lista aplikacji z `config.js`, warianty motywu.
-7. **Dopracowanie**: debounce, obsługa myszy, obsługa błędów (np. brak pliku), README z instrukcją instalacji i konfiguracji klawiszy.
-
----
-
-## 14. Ryzyka i otwarte pytania
-
-| Ryzyko | Co sprawdzić i jak złagodzić |
+| Target | Behaviour |
 |---|---|
-| Za stare Qt na Pi OS | Użyć Trixie; w ostateczności Fedora lub Ubuntu 24.04 dla Pi |
-| `FloatingWindow` niedostępne lub zachowuje się inaczej pod labwc | Sprawdzić dokumentację; fallback: zwykłe okno QtQuick |
-| Hot reload nie obejmuje singletonów lub `qmldir` | Restart usługi (wstaje w ok. 1 s) |
-| Przeglądarka przekazuje okno istniejącemu procesowi (proces kończy się od razu) | Osobny profil, `--no-remote` lub `--user-data-dir`; alternatywnie śledzenie okna zamiast procesu |
-| Fokus nie wraca do launchera po zamknięciu aplikacji | Po `finished` aktywować okno (`forceActiveFocus`); ewentualnie ukrywać launcher na czas działania aplikacji |
-| `IpcHandler` lub zapis plików (`FileView`) działa inaczej niż w szkicu | Sprawdzić dokumentację; fallback: osobne skrypty pomocnicze wywoływane przez `Process` |
-| Składnia `rc.xml` zależy od wersji labwc | `man labwc-config`, test przez `make system` |
-| Wydajność 4K@60 na Pi 5 | Test 4K@30 lub 1080p; VLC z dekodowaniem sprzętowym HEVC |
-| Różne kody klawiszy w airmouse | Tabela w `config.js`, odczyt kodów przez `make keys` |
-| Uprawnienia do `poweroff` i `reboot` | Reguła polkit dla aktywnej sesji lokalnej |
-| Format trybu w `wlr-randr` (`@30Hz` czy `@30`) | Sprawdzić `wlr-randr` na Pi i poprawić `lounge-apply-display` |
+| `make local` | Runs `quickshell -p shell` in a window with `LOUNGE_DEV=1`, `PATH=deploy/pi/bin:$PATH`, `LOUNGE_SETTINGS=.local/settings.json`, `LOUNGE_RUNTIME_DIR=.local/run`. Fake apps enabled, power commands disabled. Real VLC/Chromium launches work if installed. |
+| `make local-headless` | Same, with `QT_QPA_PLATFORM=offscreen` (used by tests). |
+| `make check` | All local tests: `bash -n` + `shellcheck` (if installed) on scripts, `qmllint` on QML, unit tests, IPC lock test and UI test against a headless instance. |
+
+In dev mode (`LOUNGE_DEV=1`) an extra IPC target `dev` is enabled:
+
+```
+quickshell -p shell ipc call dev action <up|down|left|right|accept|back|pageUp|pageDown|home>
+quickshell -p shell ipc call dev state      # → JSON: view, zone, index, dir, dialog, app
+quickshell -p shell ipc call dev shot <path>  # → grabs the window to a PNG
+```
+
+This allows automated, scripted UI navigation and screenshots without a
+display server.
+
+---
+
+## 13. Testing
+
+### 13.1 Levels
+
+| Level | Where | What |
+|---|---|---|
+| Static | laptop | `bash -n`, `shellcheck` (optional), `qmllint` (warnings are reviewed; unresolved Quickshell types are tolerated) |
+| Unit (scripts) | laptop | `tests/unit-bin.sh`: `lounge-run` lock/exit codes/PID file/signal forwarding, `--detach`, `lounge-wait`, `lounge-stop` (TERM and KILL escalation), `lounge-status` (stale PID cleanup), `lounge-apply-display` settings parsing and `--list` parsing (with a fake `wlr-randr` on `PATH`) |
+| IPC lock | laptop (headless) and Pi | `tests/ipc-lock.sh` (§13.3) |
+| UI | laptop (headless) | `tests/ui-local.sh`: navigate menu → files → directories → back; position memory; fake app launch and return; power dialog default Cancel; settings pickers; screenshots saved to `.local/shots/` |
+| Smoke | Pi | `make smoke` (§13.2) |
+| Manual acceptance | Pi + TV | §14 |
+
+### 13.2 `make smoke` (exit 0 = success; each check prints `ok` or `FAIL`)
+
+- SSH connection,
+- labwc process running,
+- Wayland socket present in `/run/user/<uid>/`,
+- `lounge.service` active,
+- `quickshell` process running,
+- no `ERROR` lines in the service log during the last 2 minutes,
+- output scale equals `EXPECTED_SCALE` (`wlr-randr`),
+- a screenshot can be taken (`grim` to `/tmp`).
+
+### 13.3 `make test` / `tests/ipc-lock.sh`
+
+Requires the `app` IPC target and fake apps. On the Pi the test temporarily sets
+`dev.fakeApps = true` in `settings.json` (with `jq`, original restored on exit,
+live-reloaded through `FileView.watchChanges`). Steps:
+
+1. `home`, wait → `status` is `idle`,
+2. `launch fake 30` → `true`,
+3. second `launch fake 30` → `false`,
+4. `status` → `running:fake`,
+5. `lounge-run x sleep 1` directly → exit code 99 (lock held outside the launcher),
+6. `home`, wait up to 5 s → `status` is `idle`.
+
+---
+
+## 14. Acceptance criteria
+
+1. After the Pi boots, without keyboard or login, the main menu fills the 4K
+   screen and is readable from the couch.
+2. All navigation works with arrows, Enter and Back on the air mouse; the
+   pointer works as an extra.
+3. The menu has two large application tiles and small Settings and Power icons
+   in the corner, reachable with `up`.
+4. File browser: entering a sub-directory and going back with Back all the way to
+   the menu; selection is remembered.
+5. Enter on a video file starts VLC fullscreen; after the film ends or VLC is
+   closed the launcher shows the same directory and selection.
+6. **Home closes VLC or the browser and returns to the launcher**; Back in the
+   browser goes back a page. Home with no app returns to the menu from any view.
+7. While an app runs it is impossible to start a second app or a second instance
+   (including rapid repeated Enter and after a launcher reload).
+8. The Power icon opens a confirmation with "Cancel" selected; "Power off" shuts
+   the system down.
+9. Settings: changing scale or mode asks for confirmation within 15 s and
+   reverts automatically; settings survive a reboot.
+10. Changing the accent color or adding a tile in `config.js` is visible without
+    touching QML.
+11. A Quickshell crash is followed by an automatic restart within a few seconds
+    (systemd).
+12. The UI is sharp and consistently sized between the launcher and the apps.
+13. Pipeline: `make watch` deploys a QML change in under 2 s and it is visible on
+    the TV without a restart; `make smoke` and `make test` pass.
+14. Local: `make check` passes on the dev laptop.
+
+---
+
+## 15. Verified APIs and resolved decisions
+
+Verified against the installed Quickshell 0.3.2 `.qmltypes` and by running a
+headless instance locally:
+
+| Item | Result |
+|---|---|
+| `FloatingWindow` | Available (`Quickshell` module); has `title`, `maximized`, `fullscreen`, `color` |
+| `IpcHandler` | `target`, `enabled`; functions with typed args (`string`, `int`, `bool`) and return types; CLI `quickshell -p/-c … ipc call <target> <fn> <args…>` prints the return value (`true`/`false`) |
+| `Process` | `command` (string list), `running`, `environment`, `stdout: StdioCollector/SplitParser`, signal `exited(exitCode, exitStatus)`, `startDetached()` |
+| `FileView` | `path`, `text()`, `setText()`, `atomicWrites`, `watchChanges`, `printErrors`, signals `loaded`, `loadFailed`, `fileChanged`, `saved`, `saveFailed` |
+| `Quickshell` global | `env(name)`, `shellDir`, `watchFiles`, `execDetached()`, `reloadCompleted` |
+| `SystemClock` | `precision`, `date`, `hours`, `minutes` |
+| `PersistentProperties` | Available; used to keep view/dir/history/positions across hot reloads |
+| `Qt.labs.folderlistmodel` | Present in Qt 6 |
+| Headless run | `QT_QPA_PLATFORM=offscreen` works with IPC |
+
+Decisions:
+
+- Browser: Chromium (Firefox only via config).
+- Quickshell pinned to `v0.3.2` on the Pi (same as the dev laptop).
+- Apps are launched detached + `lounge-wait` (§3.1) instead of a long-lived
+  `Process`, so hot reload never kills the running app.
+- UI language: English.
+- Local dev mode and headless UI tests added (not in the original draft).
+
+---
+
+## 16. Work plan
+
+0. **Spec** (this document).
+1. **Pipeline**: Makefile, `deploy/scripts`, `deploy/pi` files, `pi.env.example`.
+2. **Helper scripts** + unit tests.
+3. **Launcher skeleton**: `shell.qml`, `Config`, `Settings`, `Theme`, `KeyMap`,
+   `MainMenu` (tiles, corner icons, focus zones).
+4. **FileBrowser**: model, history, position memory, filters, USB roots, pick mode.
+5. **AppRunner**: launch/adopt/wait/stop, IPC, fake apps; IPC lock test.
+6. **PowerDialog, SettingsView, ConfirmDisplayDialog**.
+7. **Polish**: debounce, pointer, error toasts, README.
+8. **Local test suite** (`make check`), then — by the user — first full run on the
+   Pi: `make setup`, `make build-qs`, `make system`, reboot, `make smoke`,
+   `make test`, acceptance list (§14), resolving every **[VERIFY-PI]**.
+
+---
+
+## 17. Risks and open questions
+
+| Risk | Check / mitigation |
+|---|---|
+| Qt too old on Pi OS | Use Trixie; last resort Ubuntu 24.04+/Fedora for Pi |
+| `FloatingWindow` not maximized by labwc | Window rule `Maximize`; fallback `fullscreen: true` in `shell.qml` (config `ui.fullscreen`) |
+| Hot reload not picking up `qmldir` | `make restart` (service is back in ~1 s) |
+| Browser hands off to an existing process | Dedicated `--user-data-dir`; Pi OS `chromium` wrapper must `exec` |
+| Focus not returning to the launcher after the app exits | labwc focuses the next window; additionally `forceActiveFocus()` on `finished` |
+| `rc.xml` syntax differs between labwc versions | `man labwc-config`, test with `make system` |
+| 4K@60 performance on Pi 5 | Try 4K@30 or 1080p; VLC with HW HEVC decoding |
+| Air mouse sends different key codes | `config.js` → `keys`, read codes with `make keys`, remap with `keyd` |
+| `poweroff`/`reboot` permissions | logind usually allows the active session; otherwise a polkit rule |
+| `wlr-randr` mode format / JSON support | Script accepts both; `--json` with text fallback |
+| Quickshell package on laptop built against an older Qt | Arch warns on mismatch; rebuild the package if crashes appear (local only) |
