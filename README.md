@@ -105,8 +105,8 @@ To remap the key itself system-wide, use [`keyd`](https://github.com/rvaiya/keyd
 *
 
 [main]
-# remote "home" button sends KEY_HOMEPAGE already; map e.g. the menu key to Back:
-compose = back
+# example: make the remote's menu key act as Back (Escape)
+compose = esc
 ```
 
 You can also use a udev hwdb entry
