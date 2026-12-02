@@ -15,6 +15,11 @@ fail() { echo "  ${_R}FAIL${_O} $*"; }
 info() { echo "${_B}==>${_O} $*"; }
 die()  { echo "${_R}error:${_O} $*" >&2; exit 1; }
 
+# Tools the dev machine needs for the Pi targets.
+for _cmd in ssh scp rsync; do
+    command -v "$_cmd" >/dev/null || die "'$_cmd' not found on this machine — install it first (Arch: sudo pacman -S openssh rsync; Debian: sudo apt install openssh-client rsync)"
+done
+
 if [ ! -f "$ENV_FILE" ]; then
     die "missing $ENV_FILE — copy deploy/pi.env.example to deploy/pi.env and set PI_HOST/PI_USER"
 fi

@@ -52,6 +52,8 @@ quickshell -p shell ipc call app home
 Requirements: Raspberry Pi OS Lite 64-bit **Trixie** with SSH enabled, and a
 user that can `sudo`.
 
+Dev machine: `ssh`, `scp` and `rsync` (the Pi targets check for them).
+
 1. On the dev machine: `cp deploy/pi.env.example deploy/pi.env`, then set
    `PI_HOST` and `PI_USER`.
 2. `make setup`: installs packages, deploys labwc, the systemd unit and the
