@@ -3,19 +3,20 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
-# Package names target Raspberry Pi OS Trixie (Debian 13). [VERIFY-PI]
+# Package names verified on Raspberry Pi OS Lite Trixie (Debian 13), Qt 6.8.2.
 PACKAGES=(
     # session and apps
     labwc wlr-randr vlc chromium grim jq rsync libinput-tools
-    # Quickshell build
+    # fonts: Lite ships none; "sans-serif"/"monospace" resolve to DejaVu
+    fontconfig fonts-dejavu-core
+    # Quickshell build (only the features enabled in build-quickshell.sh)
     git cmake ninja-build pkg-config ccache spirv-tools
     qt6-base-dev qt6-base-private-dev
     qt6-declarative-dev qt6-declarative-private-dev
     qt6-wayland-dev qt6-wayland-private-dev
     qt6-shadertools-dev qt6-svg-dev
     libwayland-dev wayland-protocols
-    libcli11-dev libjemalloc-dev
-    libdrm-dev libgbm-dev libpipewire-0.3-dev libpam0g-dev libpolkit-agent-1-dev libglib2.0-dev
+    libcli11-dev libjemalloc-dev libdrm-dev
     # QML runtime modules and the SVG image plugin used by the launcher
     qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml-workerscript
     qml6-module-qt-labs-folderlistmodel qt6-svg-plugins qt6-wayland

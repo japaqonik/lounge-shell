@@ -73,7 +73,7 @@ first full test run on the Pi (see §14).
 | Item | Value |
 |---|---|
 | Target hardware | Raspberry Pi 5, 4K TV over HDMI |
-| Target OS | Raspberry Pi OS Lite (64-bit), **Trixie** (Debian 13; ships Qt 6.8). Bookworm (Qt 6.4) is too old for current Quickshell. **[VERIFY-PI]** |
+| Target OS | Raspberry Pi OS Lite (64-bit), **Trixie** (Debian 13; ships Qt 6.8). Bookworm (Qt 6.4) is too old for current Quickshell (needs Qt ≥ 6.6). Verified: Trixie on the Pi 5 ships Qt 6.8.2 and labwc 0.20.2 (backports). |
 | Compositor | **labwc** (Wayland, wlroots-based) |
 | Shell | **Quickshell**, built from source on the Pi, pinned to tag `v0.3.2` (`QS_REF`) |
 | Player | VLC |
@@ -632,7 +632,7 @@ Git-ignored; template `deploy/pi.env.example`:
 | `EXPECTED_SCALE` | `2` | Scale checked by `make smoke` |
 | `QS_REPO` | `https://git.outfoxxed.me/quickshell/quickshell.git` | Quickshell sources |
 | `QS_REF` | `v0.3.2` | Tag or commit to build |
-| `QS_CMAKE_OPTS` | *(empty)* | Extra CMake options (e.g. `-DCRASH_REPORTER=OFF`) |
+| `QS_CMAKE_OPTS` | *(empty)* | Extra CMake options, appended after the lean defaults (e.g. `-DUSE_JEMALLOC=OFF`) |
 | `QS_JOBS` | `3` | Parallel build jobs (limit to avoid OOM) |
 
 ### 11.3 `deploy/scripts/lib.sh`
@@ -655,8 +655,8 @@ lists targets from `## comments`.
 
 | Target | Behaviour |
 |---|---|
-| `make setup` | One-time Pi setup over `pi_tty`: install packages (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, ccache, git, cmake, ninja-build, pkg-config, Qt6 base/declarative/wayland/svg/shadertools dev packages including the `-private-dev` variants, libwayland, wayland-protocols, spirv-tools, libinput-tools, libcli11-dev, libjemalloc-dev, libdrm/gbm dev, libpipewire dev, libpam dev, libpolkit dev) and the QML runtime modules (`qml6-module-qtquick`, `qml6-module-qt-labs-folderlistmodel`, …) plus `qt6-svg-plugins` for the SVG icons. Package names target Trixie **[VERIFY-PI]**. Then `make system`, console autologin (`raspi-config nonint do_boot_behaviour B2`), and an idempotent append of the profile snippet to `~/.bash_profile` (marker comment). |
-| `make build-qs` | Uploads `deploy/pi/build-quickshell.sh` and runs it with a tty: clone/fetch `QS_REPO` into `~/src/quickshell`, checkout `QS_REF`, `cmake -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DDISTRIBUTOR="lounge-shell" $QS_CMAKE_OPTS`, `cmake --build -j$QS_JOBS`, `sudo cmake --install`, write the commit hash to `~/.lounge-quickshell.rev`. |
+| `make setup` | One-time Pi setup over `pi_tty`: install packages (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, libinput-tools; `fontconfig` and `fonts-dejavu-core`, because Lite ships no fonts at all; git, cmake, ninja-build, pkg-config, ccache, spirv-tools, Qt6 base/declarative/wayland/svg/shadertools dev packages including the `-private-dev` variants, libwayland-dev, wayland-protocols, libcli11-dev, libjemalloc-dev, libdrm-dev) and the QML runtime modules (`qml6-module-qtquick`, `qml6-module-qt-labs-folderlistmodel`, …) plus `qt6-svg-plugins` for the SVG icons. All names verified with `apt-cache policy` on Trixie. Then `make system`, console autologin (`raspi-config nonint do_boot_behaviour B2`), and an idempotent append of the profile snippet to `~/.bash_profile` (marker comment). |
+| `make build-qs` | Uploads `deploy/pi/build-quickshell.sh` and runs it with a tty: clone/fetch `QS_REPO` into `~/src/quickshell`, checkout `QS_REF`, `cmake -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DDISTRIBUTOR="lounge-shell" $LEAN_OPTS $QS_CMAKE_OPTS`, where `LEAN_OPTS` disables the features the launcher does not use (crash handler, X11, i3, Hyprland, screencopy, PipeWire, PAM, polkit, greetd, UPower, tray, MPRIS, notifications, Bluetooth, network) and with them their build dependencies, `cmake --build -j$QS_JOBS`, `sudo cmake --install`, write the commit hash to `~/.lounge-quickshell.rev`. |
 | `make sync` | `rsync -az --delete` of `shell/` to `~/.config/quickshell/$QS_CONFIG/` (excludes editor files, `.git`, `*.qmlc`). |
 | `make watch` | Initial sync, then sync on every change in `shell/` (`inotifywait -r -m` on close_write, create, delete, move; ~150 ms debounce). A sync error is printed and does not stop the loop. |
 | `make logs` | `journalctl --user -u lounge.service -f -n 100` on the Pi. |
