@@ -5,7 +5,7 @@ set -euo pipefail
 
 P="$DEPLOY_DIR/pi"
 info "deploying system files to $PI"
-pi_run 'mkdir -p ~/.config/labwc ~/.config/systemd/user ~/.local/bin ~/.config/lounge'
+pi_run 'mkdir -p ~/.config/labwc ~/.config/systemd/user ~/.local/bin ~/.config/lounge ~/Videos'
 rsync -a "$P/labwc/" "$PI:.config/labwc/"
 rsync -a "$P/systemd/lounge.service" "$PI:.config/systemd/user/lounge.service"
 rsync -a --chmod=F755 "$P/bin/" "$PI:.local/bin/"

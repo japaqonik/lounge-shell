@@ -7,6 +7,9 @@ StartLimitIntervalSec=0
 Type=simple
 ExecStart=/usr/local/bin/quickshell -c lounge
 Environment=QT_QPA_PLATFORM=wayland
+# labwc leaves decorations to clients; without this Qt draws its own title bar
+# (on the launcher and on VLC, which inherits this environment).
+Environment=QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=LOUNGE_LOG=%t/lounge-app.log
 Restart=always
