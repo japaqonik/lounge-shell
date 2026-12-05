@@ -316,7 +316,7 @@ so a rapidly repeated Enter cannot start two applications.
 | `busy: bool` | `currentApp !== ""` |
 | `launch(appId, argv): bool` | Starts `lounge-run --detach appId argv...`; returns `false` if busy |
 | `launchById(appId, arg): bool` | Builds argv from `Config.apps` / `Config.video` (see 5.3) and calls `launch` |
-| `home()` | If busy: runs `lounge-stop`. If idle: emits `goHome()` |
+| `home()` | If busy: asks the app's windows to close (`ToplevelManager`, every toplevel except the launcher), then runs `lounge-stop` if the app is still running after `input.closeGraceMs` (5 s) or Home is pressed again; no windows → `lounge-stop` at once. If idle: emits `goHome()` |
 | `signal finished(appId, exitCode)` | Application ended (any reason) |
 | `signal failed(appId, reason)` | Start failed (e.g. command not found); the UI shows a toast |
 | `signal goHome()` | Launcher must show the main menu |
@@ -359,7 +359,9 @@ the Chromium process lives until its window is closed (Pi OS ships a
 
 1. User presses Home on the remote.
 2. labwc runs `quickshell -c lounge ipc call app home`.
-3. App running → `lounge-stop`; when `lounge-wait` returns, the launcher shows
+3. App running → close its windows (graceful exit, so Chromium saves cookies
+   and settings; SIGTERM makes it skip that), `lounge-stop` as the fallback;
+   when `lounge-wait` returns, the launcher shows
    the view it showed before the launch (directory and selection preserved).
 4. Nothing running → launcher goes to the main menu from any view, closing any
    dialog.
@@ -556,7 +558,7 @@ var browser = { startUrl: "https://www.youtube.com", startPages: [ {label, url},
 var keys    = { up: ["Up"], down: ["Down"], left: ["Left"], right: ["Right"],
                 accept: ["Return","Enter","Space","MouseLeft"], back: ["Escape","Backspace","Back","MouseRight"],
                 pageUp: ["PageUp"], pageDown: ["PageDown"], home: ["HomePage"] };
-var input   = { debounceMs: 300 };
+var input   = { debounceMs: 300, closeGraceMs: 5000 };
 var ui      = { clock: true, clock24h: true, layout: "row", gridColumns: 4, background: "" };
 var theme   = { accent: "#4fc3f7", accents: [...], fontScale: 1.0, ... };
 var display = { mode: "3840x2160@30", scale: 2, confirmSeconds: 15, modes: [...], scales: [1,1.25,1.5,2] };

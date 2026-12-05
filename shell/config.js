@@ -19,7 +19,9 @@ var apps = [
         cmd: ["lounge-chromium", "--start-maximized", "--ozone-platform=wayland",
               "--user-data-dir=$HOME/.config/lounge/chromium",
               "--no-first-run", "--disable-session-crashed-bubble",
-              "--noerrdialogs", "--password-store=basic"],
+              "--noerrdialogs", "--password-store=basic",
+              // Dark browser UI; pages that support a dark theme use it too.
+              "--force-dark-mode"],
         useStartUrl: true
     },
     { id: "files", label: "Files", icon: "folder", view: "files" }
@@ -67,7 +69,8 @@ var keys = {
 };
 
 var input = {
-    debounceMs: 300          // ignore Enter this long after an app exits
+    debounceMs: 300,         // ignore Enter this long after an app exits
+    closeGraceMs: 5000       // Home: wait this long for the app window to close before SIGTERM
 };
 
 var ui = {

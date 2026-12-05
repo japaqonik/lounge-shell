@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 
 // Runs one external application at a time through the lounge-* helpers.
 //
@@ -9,6 +10,11 @@ import Quickshell.Io
 //
 // Apps are started detached (lounge-run --detach) so a hot reload or launcher
 // crash never kills them; a new generation adopts the state via lounge-status.
+//
+// Home first asks the app's windows to close (like their close button), so the
+// app shuts down normally and saves its state: Chromium treats SIGTERM as a
+// session end and loses cookies and settings. If the app is still running after
+// input.closeGraceMs, or Home is pressed again, lounge-stop sends SIGTERM/SIGKILL.
 Singleton {
     id: root
 
@@ -17,6 +23,10 @@ Singleton {
     readonly property bool busy: currentApp !== ""
     property real lastFinishedAt: 0
     property bool _stopRequested: false
+    // Binding the toplevel list at startup: Quickshell connects to the
+    // compositor's window list lazily, on first use, and an empty list at Home
+    // time would skip the graceful close.
+    readonly property int windowCount: ToplevelManager.toplevels ? ToplevelManager.toplevels.values.length : 0
 
     signal finished(string appId, int exitCode)
     signal failed(string appId, string reason)
@@ -80,12 +90,35 @@ Singleton {
             goHome();
         } else if (phase === "starting") {
             _stopRequested = true;
+        } else if (closeTimer.running) {
+            stopper.running = true;          // second Home: do not wait
         } else {
-            stopper.running = true;
+            _stop();
         }
     }
 
+    // Windows of the running app: every toplevel except the launcher itself.
+    function appWindows() {
+        const all = ToplevelManager.toplevels ? ToplevelManager.toplevels.values : [];
+        return all.filter(t => t && t.title !== "Lounge Shell" && t.appId !== "org.quickshell");
+    }
+
+    function _stop() {
+        const wins = appWindows();
+        const all = ToplevelManager.toplevels ? ToplevelManager.toplevels.values : [];
+        console.info("lounge: home: closing " + wins.length + " window(s) of " + all.length + ": "
+                     + all.map(t => t.appId + "/" + t.title).join(", "));
+        if (wins.length === 0) {
+            stopper.running = true;
+            return;
+        }
+        for (const w of wins)
+            w.close();
+        closeTimer.restart();
+    }
+
     function _finish(code) {
+        closeTimer.stop();
         const app = currentApp;
         currentApp = "";
         phase = "idle";
@@ -108,7 +141,7 @@ Singleton {
                 root.phase = "running";
                 waiter.running = true;
                 if (root._stopRequested)
-                    stopper.running = true;
+                    root._stop();
             } else if (code === 99) {
                 // Someone else holds the lock (e.g. started before a restart).
                 root.currentApp = "";
@@ -135,6 +168,12 @@ Singleton {
     Process {
         id: stopper
         command: ["lounge-stop"]
+    }
+
+    Timer {
+        id: closeTimer
+        interval: Config.input.closeGraceMs || 5000
+        onTriggered: if (root.busy) stopper.running = true
     }
 
     Process {
