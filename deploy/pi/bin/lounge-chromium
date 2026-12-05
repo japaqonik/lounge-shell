@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# lounge-chromium [chromium args...] — start Chromium without the
+# "Chromium didn't shut down correctly / Restore" bubble.
+#
+# Home stops the browser with SIGTERM, which Chromium records as a crash
+# (profile.exit_type = "Crashed"); --disable-session-crashed-bubble no longer
+# has any effect. Mark the last exit as clean before starting.
+# LOUNGE_CHROMIUM overrides the browser binary (tests).
+set -u
+
+dir="$HOME/.config/chromium"
+for a in "$@"; do
+    case "$a" in --user-data-dir=*) dir="${a#--user-data-dir=}" ;; esac
+done
+
+prefs="$dir/Default/Preferences"
+if [ -f "$prefs" ]; then
+    sed -i -e 's/"exit_type":"[A-Za-z]*"/"exit_type":"Normal"/' \
+           -e 's/"exited_cleanly":false/"exited_cleanly":true/' "$prefs" 2>/dev/null
+fi
+
+exec "${LOUNGE_CHROMIUM:-chromium}" "$@"

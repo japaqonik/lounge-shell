@@ -15,7 +15,8 @@ var apps = [
         icon: "globe",
         // A normal maximized window with tabs; use "--kiosk" instead of
         // "--start-maximized" for a single full-screen page.
-        cmd: ["chromium", "--start-maximized", "--ozone-platform=wayland",
+        // lounge-chromium marks the last exit as clean (no "Restore" bubble).
+        cmd: ["lounge-chromium", "--start-maximized", "--ozone-platform=wayland",
               "--user-data-dir=$HOME/.config/lounge/chromium",
               "--no-first-run", "--disable-session-crashed-bubble",
               "--noerrdialogs", "--password-store=basic"],
@@ -24,7 +25,7 @@ var apps = [
     { id: "files", label: "Files", icon: "folder", view: "files" }
     // Example of another tile:
     // { id: "youtube", label: "YouTube", icon: "youtube",
-    //   cmd: ["chromium", "--kiosk", "--ozone-platform=wayland",
+    //   cmd: ["lounge-chromium", "--kiosk", "--ozone-platform=wayland",
     //         "--user-data-dir=$HOME/.config/lounge/chromium-yt"],
     //   args: ["https://www.youtube.com"] }
 ];

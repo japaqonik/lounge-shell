@@ -190,6 +190,20 @@ rc=$?
 if PATH="$NOFAKE" command -v wlr-randr >/dev/null 2>&1; then pass "real wlr-randr present (skip missing check)"; else assert_eq 2 "$rc" "missing wlr-randr → exit 2"; fi
 
 # ---------------------------------------------------------------------------
+section "lounge-chromium"
+CHR="$TMP/chromium-profile"
+mkdir -p "$CHR/Default"
+printf '%s' '{"profile":{"exit_type":"Crashed","exited_cleanly":false,"name":"x"}}' >"$CHR/Default/Preferences"
+cat >"$FAKEBIN/fake-chromium" <<'SH'
+#!/bin/sh
+printf '%s\n' "$@"
+SH
+chmod +x "$FAKEBIN/fake-chromium"
+out=$(LOUNGE_CHROMIUM="$FAKEBIN/fake-chromium" lounge-chromium --kiosk "--user-data-dir=$CHR" "https://a b")
+assert_eq "--kiosk|--user-data-dir=$CHR|https://a b" "$(tr '\n' '|' <<<"$out" | sed 's/|$//')" "passes all arguments through"
+assert_eq '{"profile":{"exit_type":"Normal","exited_cleanly":true,"name":"x"}}' "$(cat "$CHR/Default/Preferences")" "marks the last exit as clean"
+LOUNGE_CHROMIUM="$FAKEBIN/fake-chromium" HOME="$TMP/nohome" lounge-chromium x >/dev/null; assert_eq 0 $? "works without a profile"
+
 section "lounge-info"
 info=$(lounge-info)
 assert_match "hostname=." "$info" "prints hostname"

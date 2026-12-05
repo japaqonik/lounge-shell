@@ -144,7 +144,7 @@ change any QML.
 
 ```js
 { id: "youtube", label: "YouTube", icon: "youtube",
-  cmd: ["chromium", "--kiosk", "--ozone-platform=wayland", "--user-data-dir=$HOME/.config/lounge/chromium-yt"],
+  cmd: ["lounge-chromium", "--kiosk", "--ozone-platform=wayland", "--user-data-dir=$HOME/.config/lounge/chromium-yt"],
   args: ["https://www.youtube.com"] }
 ```
 

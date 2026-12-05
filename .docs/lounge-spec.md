@@ -344,7 +344,7 @@ Defaults (`config.js`):
 | App | Command (after `lounge-run <id>`) |
 |---|---|
 | VLC | `vlc --fullscreen --play-and-exit --no-video-title-show --no-qt-privacy-ask <path>` |
-| Browser | `chromium --start-maximized --ozone-platform=wayland --user-data-dir=$HOME/.config/lounge/chromium --no-first-run --disable-session-crashed-bubble --noerrdialogs --password-store=basic <url>` |
+| Browser | `lounge-chromium --start-maximized --ozone-platform=wayland --user-data-dir=$HOME/.config/lounge/chromium --no-first-run --disable-session-crashed-bubble --noerrdialogs --password-store=basic <url>` |
 
 `$HOME` and `~` in commands are expanded by `Config` (not by a shell).
 UI scaling of both apps comes from the compositor (§10), not from
@@ -615,6 +615,10 @@ name (`globe`, `folder`, `settings`, `power`, `play`, `youtube`, `app`).
   and Qt caches compiled `.js` modules per process, so even a reload keeps the
   old code. `make sync` therefore restarts `lounge.service` when a `.js` file
   changed (this also stops a running app). `settings.json` stays live.
+- `lounge-chromium` wraps Chromium: Home stops it with SIGTERM, which Chromium
+  records as a crash (`profile.exit_type = "Crashed"`), and
+  `--disable-session-crashed-bubble` no longer works. The wrapper marks the
+  last exit as clean in `<user-data-dir>/Default/Preferences` before `exec`.
   Quickshell watches every file it loaded from the config directory
   (`Quickshell.watchFiles`, default `true`), including singletons and `qmldir`.
   **[VERIFY-PI]** that changes to `qmldir` are picked up; if not,
