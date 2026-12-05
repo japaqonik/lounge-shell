@@ -28,6 +28,15 @@ pi_tty "sudo apt-get update && sudo apt-get install -y --no-install-recommends $
 info "deploying system files"
 "$(dirname "$0")/system.sh"
 
+info "disabling Wi-Fi power saving and making the journal persistent"
+# Wi-Fi power saving drops the Pi off the network after a while (seen on the
+# Pi 5). A persistent journal keeps the logs of the boot before a crash/reboot.
+pi_tty 'printf "[connection]\nwifi.powersave = 2\n" | sudo tee /etc/NetworkManager/conf.d/90-lounge-wifi-powersave.conf >/dev/null &&
+    sudo mkdir -p /var/log/journal && sudo systemd-tmpfiles --create --prefix /var/log/journal &&
+    sudo systemctl restart systemd-journald &&
+    sudo systemctl reload NetworkManager && sudo nmcli -t device reapply wlan0 >/dev/null 2>&1;
+    /usr/sbin/iw dev wlan0 get power_save 2>/dev/null || true'
+
 info "enabling console autologin (raspi-config B2)"
 pi_tty 'sudo raspi-config nonint do_boot_behaviour B2'
 
