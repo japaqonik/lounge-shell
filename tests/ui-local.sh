@@ -194,7 +194,55 @@ section "settings"
 act up left accept
 assert_eq "settings" "$(q .view)" "Settings opens"
 shot 09-settings
-act down down down down accept
+
+# Wi-Fi (fake NetworkManager, see run-headless.sh).
+wifi() { q ".settings.wifi.$1"; }
+wifi_rows() { q '.settings.wifi.rows | join("|")'; }
+wait_for 5 bash -c "[ \"\$($QS_CMD ipc call dev state | jq -r .settings.wifi.summary)\" = Home ]"
+assert_eq "Home" "$(wifi summary)" "Settings shows the connected network"
+act accept
+assert_eq "wifi" "$(q .settings.picker)" "Wi-Fi panel opens"
+wait_for 5 bash -c "[ \"\$($QS_CMD ipc call dev state | jq -r '.settings.wifi.rows | length')\" = 4 ]"
+assert_eq "<radio>|Home|Café|Neighbour" "$(wifi_rows)" "on/off row, then networks (connected first, then by signal)"
+shot 10-wifi
+act down down down accept
+assert_eq "password" "$(wifi dialog)" "new secured network asks for the password"
+assert_eq "ok" "$($QS_CMD ipc call dev type wrong)" "typing into the password field"
+shot 11-wifi-password
+act accept
+wait_for 5 bash -c "$QS_CMD ipc call dev state | jq -r .settings.wifi.lastResult | grep -q ^error"
+assert_match "Secrets were required" "$(wifi lastResult)" "wrong password: error"
+assert_match "Wi-Fi: " "$(q .toast)" "error shown as a toast"
+act accept
+$QS_CMD ipc call dev type secret >/dev/null
+act accept
+wait_for 5 bash -c "[ \"\$($QS_CMD ipc call dev state | jq -r .settings.wifi.status.ssid)\" = Neighbour ]"
+assert_eq "Neighbour" "$(wifi status.ssid)" "right password connects"
+wait_for 5 bash -c "[ \"\$($QS_CMD ipc call dev state | jq -r .settings.wifi.rows[1])\" = Neighbour ]"
+assert_eq "Neighbour" "$(wifi selected)" "selection follows the network to the top"
+act accept
+assert_eq "forget" "$(wifi dialog)" "Enter on the connected network offers Forget"
+assert_eq "0" "$(wifi dialogButton)" "Cancel is the default"
+act right accept
+wait_for 5 bash -c "[ \"\$($QS_CMD ipc call dev state | jq -r .settings.wifi.lastResult)\" = ok:forget:Neighbour ]"
+wait_for 5 bash -c "[ \"\$($QS_CMD ipc call dev state | jq -r .settings.wifi.summary)\" = 'Not connected' ]"
+assert_eq "Not connected" "$(wifi summary)" "forgotten: disconnected"
+down_to_wifi() { local c; c=$(wifi index); while [ "$c" -gt 0 ]; do act up; c=$((c - 1)); done; for ((k = 0; k < $1; k++)); do act down; done; }
+down_to_wifi 1
+assert_eq "Home" "$(wifi selected)" "Home (saved) selected"
+act accept
+wait_for 5 bash -c "[ \"\$($QS_CMD ipc call dev state | jq -r .settings.wifi.status.ssid)\" = Home ]"
+assert_eq "Home" "$(wifi status.ssid)" "saved network connects without a password"
+act pageUp accept
+wait_for 5 bash -c "[ \"\$($QS_CMD ipc call dev state | jq -r .settings.wifi.status.radio)\" = false ]"
+assert_eq "<radio>" "$(wifi_rows)" "Wi-Fi off: no networks listed"
+act accept
+wait_for 5 bash -c "[ \"\$($QS_CMD ipc call dev state | jq -r .settings.wifi.status.radio)\" = true ]"
+assert_eq "true" "$(wifi status.radio)" "Wi-Fi back on"
+act back
+assert_eq ":wifi" "$(q '.settings.picker + ":" + .settings.selected')" "Back closes the panel"
+
+act down down down down down accept
 assert_eq "accent" "$(q .settings.picker)" "accent picker opens"
 act down accept
 sleep 0.5
@@ -204,7 +252,7 @@ assert_eq "$V" "$(jq -r .files.startDir "$LOUNGE_SETTINGS")" "other settings pre
 act down accept down accept
 sleep 0.5
 assert_eq "1.2" "$(q .fontScale)" "font size Large applies"
-shot 10-settings-large
+shot 12-settings-large
 act accept up accept
 sleep 0.3
 
@@ -220,7 +268,7 @@ assert_eq "scale" "$(q .settings.picker)" "scale picker"
 act up accept
 sleep 0.5
 assert_eq "true" "$(q .settings.confirm)" "confirmation dialog shown"
-shot 11-confirm
+shot 13-confirm
 sleep 3.5
 assert_eq "false" "$(q .settings.confirm)" "dialog closes after the countdown"
 assert_eq "null" "$(jq -r .display.scale "$LOUNGE_SETTINGS")" "timeout reverts (nothing saved)"
@@ -237,7 +285,7 @@ sleep 0.5
 assert_eq "startDir" "$(q .settings.picker)" "directory picker opens"
 wait_for 5 bash -c "[ \"\$($QS_CMD ipc call dev state | jq -r .settings.dirPicker.loading)\" = false ]"
 assert_eq "[ Use this folder ]" "$(q .settings.dirPicker.selected)" "pick row selected"
-shot 12-pick
+shot 14-pick
 act down down down accept
 sleep 0.5
 assert_eq "Movies" "$(q .settings.dirPicker.dir | xargs basename)" "entered Movies in pick mode"
@@ -247,11 +295,19 @@ sleep 0.4
 assert_eq "$V/Movies" "$(jq -r .files.startDir "$LOUNGE_SETTINGS")" "start dir saved"
 assert_eq "" "$(q .settings.picker)" "picker closed"
 
-act down down down down accept
+act down down down down down accept
 assert_eq "about" "$(q .settings.picker)" "About opens"
 sleep 0.5
-shot 13-about
-act back back
+shot 15-about
+act back up
+assert_eq "console" "$(q .settings.selected)" "Console row"
+act accept
+assert_eq "running:terminal" "$($QS_CMD ipc call app status)" "Console starts the terminal"
+$QS_CMD ipc call app home >/dev/null
+wait_for 5 is_idle
+assert_eq "settings" "$(q .view)" "Home closes it, back in Settings"
+sleep 0.4
+act back
 assert_eq "menu" "$(q .view)" "Back leaves settings"
 
 # ---------------------------------------------------------------------------
@@ -272,7 +328,7 @@ jq '.apps[0].cmd = ["/nonexistent/browser"]' "$LOUNGE_TEST_TMP/settings.bak" >"$
 sleep 1.5
 act up down left left accept
 sleep 0.8
-assert_match "Could not start browser" "$(q .toast)" "failed start shows a toast"
+assert_match "Could not start Browser" "$(q .toast)" "failed start shows a toast"
 assert_eq "idle" "$($QS_CMD ipc call app status)" "state stays idle"
 cp "$LOUNGE_TEST_TMP/settings.bak" "$LOUNGE_SETTINGS"
 

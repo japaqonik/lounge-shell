@@ -6,7 +6,7 @@ set -euo pipefail
 # Package names verified on Raspberry Pi OS Lite Trixie (Debian 13), Qt 6.8.2.
 PACKAGES=(
     # session and apps
-    labwc wlr-randr vlc chromium grim jq rsync libinput-tools
+    labwc wlr-randr vlc chromium grim jq rsync libinput-tools foot
     # fonts: Lite ships none; "sans-serif"/"monospace" resolve to DejaVu
     fontconfig fonts-dejavu-core
     # Quickshell build (only the features enabled in build-quickshell.sh)

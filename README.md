@@ -11,8 +11,9 @@ with a USB air-mouse remote: arrow keys, Enter, Back and Home.
 - Chromium in a maximized window with tabs (Home closes it).
 - One app at a time. Home closes the running app and takes you back to the
   launcher.
-- A settings screen for display mode and scale (with a 15 s confirmation),
-  start directory, browser start page, accent color and font size.
+- A settings screen: Wi-Fi (networks, password, forget, on/off), display mode
+  and scale (with a 15 s confirmation), start directory, browser start page,
+  accent color, font size, and a full-screen console (foot).
 
 The full specification is in [`.docs/lounge-spec.md`](.docs/lounge-spec.md).
 

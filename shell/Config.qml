@@ -17,6 +17,7 @@ Singleton {
     readonly property var apps: merged.apps
     readonly property var files: merged.files
     readonly property var browser: merged.browser
+    readonly property var terminal: merged.terminal
     readonly property var keys: merged.keys
     readonly property var input: merged.input
     readonly property var ui: merged.ui
@@ -30,6 +31,7 @@ Singleton {
             apps: Defaults.apps,
             files: Defaults.files,
             browser: Defaults.browser,
+            terminal: Defaults.terminal,
             keys: Defaults.keys,
             input: Defaults.input,
             ui: Defaults.ui,

@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Fake nmcli for tests: only the calls lounge-wifi makes. State in $FAKE_NM:
+#   radio        enabled | disabled
+#   networks     ssid<TAB>signal<TAB>security   (security "" = open)
+#   active       ssid of the connected network (may be empty)
+#   saved        uuid<TAB>ssid
+#   password     the password every secured network accepts
+set -u
+S="${FAKE_NM:?}"
+touch "$S/active" "$S/saved"
+active=$(cat "$S/active")
+esc() { sed -e 's/\\/\\\\/g' -e 's/:/\\:/g'; }
+err() { echo "Error: $*" >&2; exit 10; }
+args="$*"
+
+case "$args" in
+    "-t -f DEVICE,TYPE dev")
+        printf 'wlan0:wifi\nlo:loopback\n' ;;
+    "-t -f WIFI radio")
+        cat "$S/radio" ;;
+    "radio wifi on")
+        echo enabled >"$S/radio" ;;
+    "radio wifi off")
+        echo disabled >"$S/radio"; : >"$S/active" ;;
+    "-t -f ACTIVE,SIGNAL,SSID dev wifi list --rescan no"|"-t -f IN-USE,SIGNAL,SECURITY,SSID dev wifi list --rescan auto")
+        [ "$(cat "$S/radio")" = enabled ] || exit 0
+        while IFS=$'\t' read -r ssid signal sec; do
+            e=$(printf '%s' "$ssid" | esc)
+            if [ "$2" = "-f" ] && [ "$3" = ACTIVE,SIGNAL,SSID ]; then
+                [ "$ssid" = "$active" ] && a=yes || a=no
+                echo "$a:$signal:$e"
+            else
+                [ "$ssid" = "$active" ] && u='*' || u=' '
+                echo "$u:$signal:${sec:---}:$e"
+            fi
+        done <"$S/networks" ;;
+    "-g IP4.ADDRESS dev show wlan0")
+        [ -n "$active" ] && echo "10.0.0.7/24" ;;
+    "-t -f UUID,TYPE con show")
+        cut -f1 "$S/saved" | sed 's/$/:802-11-wireless/'
+        echo "lo-uuid:loopback" ;;
+    "-g 802-11-wireless.ssid con show "*)
+        awk -F'\t' -v u="$5" '$1 == u { print $2 }' "$S/saved" | esc ;;
+    "con up "*)
+        ssid=$(awk -F'\t' -v u="$3" '$1 == u { print $2 }' "$S/saved")
+        [ -n "$ssid" ] || err "unknown connection"
+        printf '%s\n' "$ssid" >"$S/active" ;;
+    "con delete "*)
+        grep -q "^$3"$'\t' "$S/saved" || err "unknown connection"
+        ssid=$(awk -F'\t' -v u="$3" '$1 == u { print $2 }' "$S/saved")
+        [ "$ssid" = "$active" ] && : >"$S/active"
+        grep -v "^$3"$'\t' "$S/saved" >"$S/saved.new"; mv "$S/saved.new" "$S/saved" ;;
+    "dev wifi connect "*)
+        ssid="$4"
+        line=$(awk -F'\t' -v s="$ssid" '$1 == s' "$S/networks")
+        [ -n "$line" ] || err "No network with SSID '$ssid' found."
+        sec=$(printf '%s' "$line" | cut -f3)
+        if [ -n "$sec" ]; then
+            [ "${5:-}" = password ] && [ "${6:-}" = "$(cat "$S/password")" ] \
+                || err "Connection activation failed: Secrets were required, but not provided."
+        fi
+        printf 'uuid-%s\t%s\n' "$RANDOM" "$ssid" >>"$S/saved"
+        printf '%s\n' "$ssid" >"$S/active" ;;
+    *)
+        err "fake-nmcli: unsupported: $args" ;;
+esac

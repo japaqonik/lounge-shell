@@ -37,6 +37,9 @@ Singleton {
         for (let i = 0; i < apps.length; i++)
             if (apps[i].id === appId)
                 return apps[i];
+        // The console has no tile; it is started from Settings.
+        if (appId === "terminal" && Config.terminal && Config.terminal.cmd)
+            return { id: "terminal", label: Config.terminal.label || "Console", cmd: Config.terminal.cmd };
         return null;
     }
 

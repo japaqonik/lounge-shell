@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# lounge-wifi: small NetworkManager front end for the launcher (JSON out).
+#
+#   lounge-wifi status                  {"available":true,"radio":true,"device":"wlan0",
+#                                        "ssid":"Home","signal":80,"ip":"192.168.1.5"}
+#   lounge-wifi list                    [{"ssid":"Home","signal":80,"secure":true,
+#                                         "inUse":true,"saved":true}, ...]  (rescans)
+#   lounge-wifi connect <ssid>          saved or open network
+#   lounge-wifi connect <ssid> --password-stdin
+#                                       new secured network; password on stdin
+#   lounge-wifi forget <ssid>           delete the saved connection(s)
+#   lounge-wifi radio on|off
+#
+# Exit codes: 0 ok, 1 nmcli error (message on stderr), 2 usage, 3 no
+# NetworkManager. LOUNGE_NMCLI replaces nmcli (tests).
+set -u
+export LC_ALL=C
+NMCLI="${LOUNGE_NMCLI:-nmcli}"
+
+usage() { echo "usage: lounge-wifi status|list|connect <ssid> [--password-stdin]|forget <ssid>|radio on|off" >&2; exit 2; }
+nm() { "$NMCLI" "$@"; }
+
+if ! command -v "$NMCLI" >/dev/null 2>&1; then
+    [ "${1:-}" = status ] && { echo '{"available":false}'; exit 0; }
+    echo "NetworkManager (nmcli) is not available" >&2
+    exit 3
+fi
+
+# Terse nmcli output escapes ":" and "\" in values.
+unescape() { sed -e 's/\\:/:/g' -e 's/\\\\/\\/g'; }
+
+wifi_device() { nm -t -f DEVICE,TYPE dev 2>/dev/null | awk -F: '$2 == "wifi" { print $1; exit }'; }
+
+# UUIDs of saved Wi-Fi connections for SSID $1.
+saved_uuids() {
+    local uuid type ssid
+    while IFS=: read -r uuid type; do
+        [ "$type" = 802-11-wireless ] || continue
+        ssid=$(nm -g 802-11-wireless.ssid con show "$uuid" 2>/dev/null | unescape)
+        [ "$ssid" = "$1" ] && echo "$uuid"
+    done < <(nm -t -f UUID,TYPE con show 2>/dev/null)
+}
+
+# SSIDs of all saved Wi-Fi connections, one per line.
+saved_ssids() {
+    local uuid type
+    while IFS=: read -r uuid type; do
+        [ "$type" = 802-11-wireless ] || continue
+        nm -g 802-11-wireless.ssid con show "$uuid" 2>/dev/null | unescape
+    done < <(nm -t -f UUID,TYPE con show 2>/dev/null)
+}
+
+cmd="${1:-}"
+case "$cmd" in
+    status)
+        radio=false
+        [ "$(nm -t -f WIFI radio 2>/dev/null)" = enabled ] && radio=true
+        dev=$(wifi_device)
+        ssid="" signal=0 ip=""
+        if [ -n "$dev" ]; then
+            line=$(nm -t -f ACTIVE,SIGNAL,SSID dev wifi list --rescan no 2>/dev/null | grep '^yes:' | head -1)
+            if [ -n "$line" ]; then
+                rest=${line#yes:}
+                signal=${rest%%:*}
+                ssid=$(printf '%s' "${rest#*:}" | unescape)
+            fi
+            ip=$(nm -g IP4.ADDRESS dev show "$dev" 2>/dev/null | head -1 | cut -d/ -f1)
+        fi
+        jq -cn --argjson radio "$radio" --arg dev "$dev" --arg ssid "$ssid" \
+              --argjson signal "${signal:-0}" --arg ip "$ip" \
+              '{available: true, radio: $radio, device: $dev, ssid: $ssid, signal: $signal, ip: $ip}'
+        ;;
+    list)
+        saved=$(saved_ssids)
+        nm -t -f IN-USE,SIGNAL,SECURITY,SSID dev wifi list --rescan auto 2>/dev/null \
+            | while IFS= read -r line; do
+                inuse=${line%%:*}; rest=${line#*:}
+                signal=${rest%%:*}; rest=${rest#*:}
+                security=${rest%%:*}
+                ssid=$(printf '%s' "${rest#*:}" | unescape)
+                [ -n "$ssid" ] || continue      # hidden networks
+                printf '%s\t%s\t%s\t%s\n' "$inuse" "$signal" "$security" "$ssid"
+            done \
+            | jq -cRn --arg saved "$saved" '
+                ($saved | split("\n") | map(select(. != ""))) as $s
+                | [inputs | split("\t") | {
+                      ssid: .[3], signal: (.[1] | tonumber? // 0),
+                      secure: (.[2] != "" and .[2] != "--"),
+                      inUse: (.[0] == "*"),
+                      saved: (.[3] as $n | $s | index($n) != null) }]
+                # one entry per SSID: the one in use, else the strongest
+                | group_by(.ssid) | map(sort_by(.inUse, .signal) | last)
+                | sort_by((if .inUse then 0 else 1 end), -.signal)'
+        ;;
+    connect)
+        ssid="${2:-}"
+        [ -n "$ssid" ] || usage
+        if [ "${3:-}" = --password-stdin ]; then
+            IFS= read -r password || true
+            [ -n "$password" ] || { echo "empty password" >&2; exit 1; }
+            # A stale saved profile with a wrong password would win; drop it.
+            for u in $(saved_uuids "$ssid"); do nm con delete "$u" >/dev/null 2>&1; done
+            out=$(nm dev wifi connect "$ssid" password "$password" 2>&1)
+        else
+            uuid=$(saved_uuids "$ssid" | head -1)
+            if [ -n "$uuid" ]; then
+                out=$(nm con up "$uuid" 2>&1)
+            else
+                out=$(nm dev wifi connect "$ssid" 2>&1)
+            fi
+        fi
+        rc=$?
+        if [ $rc -ne 0 ]; then
+            printf '%s\n' "$out" | sed -e 's/^Error: //' | grep -v '^$' | tail -1 >&2
+            exit 1
+        fi
+        ;;
+    forget)
+        ssid="${2:-}"
+        [ -n "$ssid" ] || usage
+        n=0
+        for u in $(saved_uuids "$ssid"); do nm con delete "$u" >/dev/null && n=$((n + 1)); done
+        [ $n -gt 0 ] || { echo "no saved network '$ssid'" >&2; exit 1; }
+        ;;
+    radio)
+        case "${2:-}" in
+            on|off) nm radio wifi "$2" || exit 1 ;;
+            *) usage ;;
+        esac
+        ;;
+    *)
+        usage
+        ;;
+esac

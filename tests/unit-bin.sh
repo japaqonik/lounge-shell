@@ -210,4 +210,37 @@ assert_match "hostname=." "$info" "prints hostname"
 assert_match "ip=" "$info" "prints ip"
 assert_match "quickshell=" "$info" "prints quickshell version"
 
+section "lounge-wifi"
+export FAKE_NM="$TMP/nm"
+mkdir -p "$FAKE_NM"
+echo enabled >"$FAKE_NM/radio"
+echo secret >"$FAKE_NM/password"
+printf 'Home\t80\tWPA2\nCafé: free\t60\t\nNeighbour\t40\tWPA2\nHome\t30\tWPA2\n' >"$FAKE_NM/networks"
+printf 'Home\n' >"$FAKE_NM/active"
+printf 'u-home\tHome\n' >"$FAKE_NM/saved"
+W() { LOUNGE_NMCLI="$ROOT/tests/fake-nmcli" lounge-wifi "$@"; }
+assert_eq '{"available":true,"radio":true,"device":"wlan0","ssid":"Home","signal":80,"ip":"10.0.0.7"}' "$(W status)" "status JSON"
+assert_eq 'Home:80:true:true:true|Café: free:60:false:false:false|Neighbour:40:true:false:false' \
+    "$(W list | jq -r 'map("\(.ssid):\(.signal):\(.secure):\(.inUse):\(.saved)") | join("|")')" \
+    "list: in use first, then by signal; one entry per SSID; ':' in names; open/saved flags"
+W connect "Café: free"; assert_eq 0 $? "connect to an open network"
+assert_eq "Café: free" "$(W status | jq -r .ssid)" "now connected to it"
+assert_eq "true" "$(W list | jq -r '.[] | select(.ssid == "Café: free") | .saved')" "open network is saved after connecting"
+W connect Home; assert_eq 0 $? "connect to a saved network (con up)"
+assert_eq "Home" "$(W status | jq -r .ssid)" "back on Home"
+err=$(echo wrong | W connect Neighbour --password-stdin 2>&1); rc=$?
+assert_eq 1 "$rc" "wrong password → exit 1"
+assert_match "Secrets were required" "$err" "nmcli error message on stderr, without 'Error:'"
+echo secret | W connect Neighbour --password-stdin; assert_eq 0 $? "right password connects"
+assert_eq "Neighbour" "$(W status | jq -r .ssid)" "connected to Neighbour"
+W forget Neighbour; assert_eq 0 $? "forget a saved network"
+assert_eq "false" "$(W list | jq -r '.[] | select(.ssid == "Neighbour") | .saved')" "no longer saved"
+W forget Nope 2>/dev/null; assert_eq 1 $? "forget an unknown network → exit 1"
+W radio off; assert_eq "false:" "$(W status | jq -r '"\(.radio):\(.ssid)"')" "radio off: disconnected"
+assert_eq "[]" "$(W list)" "radio off: no networks"
+W radio on; assert_eq "true" "$(W status | jq -r .radio)" "radio on"
+W bogus 2>/dev/null; assert_eq 2 $? "unknown command → exit 2"
+assert_eq '{"available":false}' "$(LOUNGE_NMCLI=/nonexistent lounge-wifi status)" "no NetworkManager → available:false"
+LOUNGE_NMCLI=/nonexistent lounge-wifi list 2>/dev/null; assert_eq 3 $? "no NetworkManager → exit 3"
+
 summary

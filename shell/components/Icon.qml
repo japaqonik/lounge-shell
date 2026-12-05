@@ -8,7 +8,8 @@ Image {
     property real size: 48
 
     readonly property var known: ["globe", "folder", "settings", "power", "play", "youtube", "app",
-                                    "file", "film", "music", "image", "usb", "up", "check"]
+                                    "file", "film", "music", "image", "usb", "up", "check",
+                                    "wifi", "lock", "terminal"]
 
     width: size
     height: size

@@ -133,6 +133,7 @@ ShellRoot {
                 visible: st.view === "settings"
                 onExitRequested: root.showView("menu")
                 onMessage: text => toast.show(text)
+                onFocusReleased: root.forceActiveFocus()
             }
 
             PowerDialog {
@@ -222,7 +223,8 @@ ShellRoot {
                     root.forceActiveFocus();
                 }
                 function onFailed(appId, reason) {
-                    toast.show("Could not start " + appId + ": " + reason);
+                    const app = AppRunner.findApp(appId);
+                    toast.show("Could not start " + (app && app.label ? app.label : appId) + ": " + reason);
                     root.forceActiveFocus();
                 }
             }
@@ -275,6 +277,10 @@ ShellRoot {
                 files: files.stateInfo(),
                 settings: settings.stateInfo()
             });
+        }
+        // Types text into the focused text field (Wi-Fi password).
+        function type(text: string): string {
+            return settings.typeText(text) ? "ok" : "ignored";
         }
         // Opens the file browser at `path` (scripted tours start from a known folder).
         function browse(path: string): string {

@@ -154,6 +154,7 @@ lounge-shell/
 │   ├── AppRunner.qml            # singleton: process state machine, lock, adoption, `app` IPC
 │   ├── KeyMap.js                # key name ↔ Qt.Key mapping, event → action
 │   ├── MainMenu.qml             # tiles + corner icons, two focus zones
+│   ├── WifiPanel.qml            # Wi-Fi status, on/off, networks, password and forget dialogs
 │   ├── FileBrowser.qml          # file system listing, file types, position memory, pick mode
 │   ├── Pointer.qml              # hover selects only on real pointer movement
 │   ├── SettingsView.qml         # settings list and value pickers
@@ -170,7 +171,7 @@ lounge-shell/
 │       ├── labwc/               # autostart, rc.xml
 │       ├── systemd/             # lounge.service
 │       ├── bin/                 # lounge-run, lounge-wait, lounge-stop, lounge-status,
-│       │                        # lounge-apply-display, lounge-info
+│       │                        # lounge-apply-display, lounge-info, lounge-wifi, lounge-chromium
 │       └── profile/             # bash_profile snippet (start labwc on tty1)
 └── tests/
     ├── lib.sh                   # tiny assertion helpers (no external test framework)
@@ -293,6 +294,16 @@ is alive (`kill -0`) and cleans up a stale PID file.
   `wlr-randr --json` when available (wlr-randr ≥ 0.4), otherwise parses the
   text output.
 - Exits 2 when `wlr-randr` or a Wayland output is unavailable (local mode).
+
+**`lounge-wifi`** — NetworkManager front end with JSON output: `status`
+(`{available, radio, device, ssid, signal, ip}`), `list` (rescans if the last
+scan is old; one entry per SSID: `{ssid, signal, secure, inUse, saved}`),
+`connect <ssid>` (saved profile → `nmcli con up`, otherwise `nmcli dev wifi
+connect`), `connect <ssid> --password-stdin` (drops a stale saved profile
+first), `forget <ssid>`, `radio on|off`. Exit 1 with nmcli's message on
+stderr, 3 when nmcli is missing (`status` then prints `{"available":false}`).
+Parses terse nmcli output (escaped `:`) with `LC_ALL=C`. `LOUNGE_NMCLI`
+replaces nmcli; `tests/fake-nmcli` is a stateful fake for the tests.
 
 **`lounge-info`** — prints `key=value` lines: `hostname`, `ip` (first global
 IPv4 address), `quickshell` (`quickshell --version` first line),
@@ -520,12 +531,14 @@ cancels. Changes are written to `~/.config/lounge/settings.json` and override
 
 | Entry | Options | Notes |
 |---|---|---|
+| Wi-Fi | full-screen panel (8.2); the row shows the connected network, "Off" or "Not connected" | through `lounge-wifi` |
 | Display mode | `lounge-apply-display --list` output (e.g. `3840x2160@60`, `3840x2160@30`, `1920x1080@60`); fallback to `Config.display.modes` when the list is unavailable | applied with confirmation (8.1) |
 | Display scale | `1`, `1.25`, `1.5`, `2` | applied with confirmation (8.1) |
 | Start directory | pick mode of the file browser | saves the path |
 | Browser start page | `Config.browser.startPages` (label + URL) | arbitrary URL: edit `settings.json` |
 | Accent color | presets from `Config.theme.accents` | live |
 | Font size | Small / Medium / Large (0.85 / 1.0 / 1.2 × base) | live |
+| Console | starts `Config.terminal.cmd` (default `foot --fullscreen`, 16 pt) as app id `terminal` | Home closes it like any app; needs a keyboard |
 | About | launcher version, Quickshell version, hostname, IP address | read-only, from `lounge-info` |
 
 ### 8.1 Display change with confirmation
@@ -541,7 +554,31 @@ cancels. Changes are written to `~/.config/lounge/settings.json` and override
 This protects against a black screen after choosing a mode the TV does not
 support (the user just waits 15 s).
 
-### 8.2 settings.json
+### 8.2 Wi-Fi panel
+
+`WifiPanel.qml`, a full view over Settings. Status line: connected network
+and IP, "Wi-Fi is off", or the running action ("Connecting to …").
+
+- First row: **Wi-Fi On/Off** (`lounge-wifi radio on|off`).
+- Then the networks from `lounge-wifi list`: connected first, then by signal;
+  one row per SSID with signal %, a lock for secured networks, and
+  "Connected"/"Saved".
+- `accept` on a saved or open network → `lounge-wifi connect <ssid>`.
+- `accept` on a new secured network → password dialog with a `TextInput`
+  (the air mouse has a keyboard). The field takes the keyboard focus; Enter
+  connects, Esc cancels, and the launcher takes the focus back afterwards. The
+  password goes to `lounge-wifi connect <ssid> --password-stdin` on stdin,
+  never on a command line.
+- `accept` on the connected network → "Forget …?" (Cancel default) →
+  `lounge-wifi forget <ssid>`.
+- Errors (wrong password, …) are shown as a toast with nmcli's message.
+- The list refreshes every 10 s while the panel is open.
+- NetworkManager allows these calls from the launcher's user service: the
+  user is in `netdev` (checked with `nmcli general permissions` from
+  `systemd-run --user`). From an SSH session scanning is not authorised.
+- Volume is controlled by the TV, so there is no volume OSD.
+
+### 8.3 settings.json
 
 - Path: `~/.config/lounge/settings.json` (`$LOUNGE_SETTINGS` override).
 - Read and written with Quickshell `FileView` (`setText`, `atomicWrites: true`,
@@ -703,7 +740,7 @@ lists targets from `## comments`.
 
 | Target | Behaviour |
 |---|---|
-| `make setup` | One-time Pi setup over `pi_tty`: install packages (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, libinput-tools; `fontconfig` and `fonts-dejavu-core`, because Lite ships no fonts at all; git, cmake, ninja-build, pkg-config, ccache, spirv-tools, Qt6 base/declarative/wayland/svg/shadertools dev packages including the `-private-dev` variants, libwayland-dev, wayland-protocols, libcli11-dev, libjemalloc-dev, libdrm-dev) and the QML runtime modules (`qml6-module-qtquick`, `qml6-module-qt-labs-folderlistmodel`, …) plus `qt6-svg-plugins` for the SVG icons. All names verified with `apt-cache policy` on Trixie. Then `make system`, console autologin (`raspi-config nonint do_boot_behaviour B2`), and an idempotent append of the profile snippet to `~/.bash_profile` (marker comment). |
+| `make setup` | One-time Pi setup over `pi_tty`: install packages (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, libinput-tools, foot; `fontconfig` and `fonts-dejavu-core`, because Lite ships no fonts at all; git, cmake, ninja-build, pkg-config, ccache, spirv-tools, Qt6 base/declarative/wayland/svg/shadertools dev packages including the `-private-dev` variants, libwayland-dev, wayland-protocols, libcli11-dev, libjemalloc-dev, libdrm-dev) and the QML runtime modules (`qml6-module-qtquick`, `qml6-module-qt-labs-folderlistmodel`, …) plus `qt6-svg-plugins` for the SVG icons. All names verified with `apt-cache policy` on Trixie. Then `make system`, console autologin (`raspi-config nonint do_boot_behaviour B2`), and an idempotent append of the profile snippet to `~/.bash_profile` (marker comment). |
 | `make build-qs` | Uploads `deploy/pi/build-quickshell.sh` and runs it with a tty: clone/fetch `QS_REPO` into `~/src/quickshell`, checkout `QS_REF`, `cmake -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DDISTRIBUTOR="lounge-shell" $LEAN_OPTS $QS_CMAKE_OPTS`, where `LEAN_OPTS` disables the features the launcher does not use (crash handler, X11, i3, Hyprland, screencopy, PipeWire, PAM, polkit, greetd, UPower, tray, MPRIS, notifications, Bluetooth, network) and with them their build dependencies, `cmake --build -j$QS_JOBS`, `sudo cmake --install`, write the commit hash to `~/.lounge-quickshell.rev`. |
 | `make sync` | `rsync -az --delete` of `shell/` to `~/.config/quickshell/$QS_CONFIG/` (excludes editor files, `.git`, `*.qmlc`). |
 | `make watch` | Initial sync, then sync on every change in `shell/` (`inotifywait -r -m` on close_write, create, delete, move; ~150 ms debounce). A sync error is printed and does not stop the loop. |

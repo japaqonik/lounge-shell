@@ -71,6 +71,12 @@ var files = {
     ]
 };
 
+// Console (Settings → Console): a full-screen terminal. Home closes it.
+var terminal = {
+    label: "Console",
+    cmd: ["foot", "--fullscreen", "--app-id=lounge-console", "--font=monospace:size=16"]
+};
+
 var browser = {
     // Browser UI and pages relative to the display scale: 2 = twice as big as
     // the launcher's scale (readable from the couch). Measured on the Pi 5 with

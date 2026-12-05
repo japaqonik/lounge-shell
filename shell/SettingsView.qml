@@ -22,14 +22,18 @@ Item {
 
     signal exitRequested()
     signal message(string text)
+    // A text field had the keyboard focus; the launcher takes it back.
+    signal focusReleased()
 
     readonly property var items: [
+        { id: "wifi", label: "Wi-Fi", value: wifiPanel.summary },
         { id: "mode", label: "Display mode", value: String(Config.display.mode) },
         { id: "scale", label: "Display scale", value: String(Config.display.scale) + "×" },
         { id: "startDir", label: "Start directory", value: prettyPath(Config.files.startDir) },
         { id: "startUrl", label: "Browser start page", value: startPageLabel(Config.browser.startUrl) },
         { id: "accent", label: "Accent color", value: accentLabel(Config.theme.accent), swatch: String(Config.theme.accent) },
         { id: "fontScale", label: "Font size", value: fontLabel(Config.theme.fontScale) },
+        { id: "console", label: Config.terminal.label || "Console", value: "" },
         { id: "about", label: "About", value: "" }
     ]
 
@@ -54,13 +58,21 @@ Item {
     function open() {
         picker = "";
         modesProc.running = true;
+        wifiPanel.refreshStatus();
     }
 
     // Called on Home / leaving: close pickers, revert an unconfirmed display change.
     function cancelAll() {
         if (confirmDialog.visible)
             confirmDialog.close(false);
+        if (wifiPanel.visible)
+            wifiPanel.close();
         picker = "";
+    }
+
+    // For scripted tests (dev IPC): types into the focused text field.
+    function typeText(t) {
+        return picker === "wifi" && wifiPanel.typeText(t);
     }
 
     // ---- pickers ---------------------------------------------------------
@@ -93,6 +105,12 @@ Item {
         case "startDir":
             dirPicker.start(Config.files.startDir);
             break;
+        case "wifi":
+            wifiPanel.open();
+            break;
+        case "console":
+            AppRunner.launchById("terminal", "");
+            return;
         case "about":
             infoProc.running = true;
             break;
@@ -198,6 +216,8 @@ Item {
             return confirmDialog.handleAction(a);
         if (picker === "startDir")
             return dirPicker.handleAction(a);
+        if (picker === "wifi")
+            return wifiPanel.handleAction(a);
         if (picker === "about") {
             if (a === "back" || a === "accept")
                 picker = "";
@@ -254,7 +274,8 @@ Item {
             pickerOption: pickerOptions[pickerIndex] ? String(pickerOptions[pickerIndex].value) : "",
             confirm: confirmDialog.visible,
             confirmRemaining: confirmDialog.remaining,
-            dirPicker: picker === "startDir" ? dirPicker.stateInfo() : null
+            dirPicker: picker === "startDir" ? dirPicker.stateInfo() : null,
+            wifi: wifiPanel.stateInfo()
         };
     }
 
@@ -353,7 +374,7 @@ Item {
     // Value picker (right side).
     Rectangle {
         id: pickerPanel
-        visible: root.picker !== "" && root.picker !== "startDir" && root.picker !== "about"
+        visible: root.picker !== "" && root.picker !== "startDir" && root.picker !== "about" && root.picker !== "wifi"
         anchors.top: listPanel.top
         anchors.bottom: listPanel.bottom
         anchors.left: listPanel.right
@@ -491,6 +512,17 @@ Item {
                 root.message("Start directory: " + root.prettyPath(path));
             }
         }
+    }
+
+    // Wi-Fi (full view).
+    WifiPanel {
+        id: wifiPanel
+        anchors.fill: parent
+        visible: false
+        z: 10
+        onClosed: root.picker = ""
+        onMessage: text => root.message(text)
+        onFocusReleased: root.focusReleased()
     }
 
     Text {
