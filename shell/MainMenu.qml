@@ -93,7 +93,8 @@ Item {
         return {
             zone: zone,
             index: zone === "tiles" ? tileIndex : cornerIndex,
-            selected: zone === "tiles" ? (apps[tileIndex] ? apps[tileIndex].id : "") : corner[cornerIndex].id
+            selected: zone === "tiles" ? (apps[tileIndex] ? apps[tileIndex].id : "") : corner[cornerIndex].id,
+            labels: apps.map(a => a.label || a.id)
         };
     }
 

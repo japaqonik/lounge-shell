@@ -213,7 +213,8 @@ assert_eq "menu" "$(q .view)" "Back leaves settings"
 # ---------------------------------------------------------------------------
 section "hot reload adoption"
 assert_eq "true" "$($QS_CMD ipc call app launch fake 30)" "launch fake 30"
-touch "$LOUNGE_TEST_TMP/shell/MainMenu.qml"
+# Quickshell reloads only when the content changes (it compares hashes).
+echo "// reload $(date +%s%N)" >>"$LOUNGE_TEST_TMP/shell/MainMenu.qml"
 sleep 2.5
 assert_eq "running:fake" "$($QS_CMD ipc call app status)" "after hot reload the running app is adopted"
 assert_eq "running:fake" "$(lounge-status)" "the app survived the reload"

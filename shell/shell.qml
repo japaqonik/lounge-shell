@@ -235,6 +235,17 @@ ShellRoot {
         }
     }
 
+    // No "Quickshell reloaded" popup on the TV.
+    Connections {
+        target: Quickshell
+        function onReloadCompleted() {
+            Quickshell.inhibitReloadPopup();
+        }
+        function onReloadFailed(error) {
+            Quickshell.inhibitReloadPopup();
+        }
+    }
+
     // Development-only remote control (LOUNGE_DEV=1): scripted UI tests.
     IpcHandler {
         target: "dev"

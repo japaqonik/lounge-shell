@@ -13,7 +13,9 @@ var apps = [
         id: "browser",
         label: "Browser",
         icon: "globe",
-        cmd: ["chromium", "--kiosk", "--ozone-platform=wayland",
+        // A normal maximized window with tabs; use "--kiosk" instead of
+        // "--start-maximized" for a single full-screen page.
+        cmd: ["chromium", "--start-maximized", "--ozone-platform=wayland",
               "--user-data-dir=$HOME/.config/lounge/chromium",
               "--no-first-run", "--disable-session-crashed-bubble",
               "--noerrdialogs", "--password-store=basic"],
@@ -24,7 +26,7 @@ var apps = [
     // { id: "youtube", label: "YouTube", icon: "youtube",
     //   cmd: ["chromium", "--kiosk", "--ozone-platform=wayland",
     //         "--user-data-dir=$HOME/.config/lounge/chromium-yt"],
-    //   args: ["https://www.youtube.com/tv"] }
+    //   args: ["https://www.youtube.com"] }
 ];
 
 var video = {
@@ -37,9 +39,10 @@ var video = {
 };
 
 var browser = {
-    startUrl: "https://www.youtube.com/tv",
+    // youtube.com/tv only works with a TV user agent; it redirects Chromium here.
+    startUrl: "https://www.youtube.com",
     startPages: [
-        { label: "YouTube TV", url: "https://www.youtube.com/tv" },
+        { label: "YouTube", url: "https://www.youtube.com" },
         { label: "DuckDuckGo", url: "https://duckduckgo.com" },
         { label: "Google", url: "https://www.google.com" },
         { label: "Wikipedia", url: "https://www.wikipedia.org" }

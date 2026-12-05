@@ -29,10 +29,24 @@ Item {
     PersistentProperties {
         id: st
         reloadableId: root.reloadId
+        // Kept as JSON strings: arrays and objects do not survive a hot reload
+        // (they belong to the old QML engine), plain strings do.
         property string dir: ""
-        property var history: []
-        property var positions: ({})
+        property string historyJson: "[]"
+        property string positionsJson: "{}"
     }
+
+    function parsed(json, fallback) {
+        try {
+            const v = JSON.parse(json);
+            return v === null || v === undefined ? fallback : v;
+        } catch (e) {
+            return fallback;
+        }
+    }
+    function history() { return parsed(st.historyJson, []); }
+    function setHistory(h) { st.historyJson = JSON.stringify(h); }
+    function positions() { return parsed(st.positionsJson, {}); }
 
     // ---- helpers ---------------------------------------------------------
     function toUrl(p) {
@@ -65,7 +79,7 @@ Item {
 
     // Starts fresh at `dir` (falls back to home if it does not exist).
     function start(dir) {
-        st.history = [];
+        setHistory([]);
         hint = "";
         existCheck.target = dir;
         existCheck.command = ["test", "-d", dir];
@@ -86,22 +100,22 @@ Item {
     }
 
     function enter(dir) {
-        const h = st.history.slice();
+        const h = history();
         h.push(st.dir);
-        st.history = h;
+        setHistory(h);
         setDir(dir);
     }
 
     function goBack() {
-        if (st.history.length === 0) {
+        const h = history();
+        if (h.length === 0) {
             if (list.currentIndex >= 0)
                 remember();
             exitRequested();
             return;
         }
-        const h = st.history.slice();
         const prev = h.pop();
-        st.history = h;
+        setHistory(h);
         setDir(prev);
     }
 
@@ -109,9 +123,9 @@ Item {
         const e = entries[list.currentIndex];
         if (!e)
             return;
-        const p = Object.assign({}, st.positions);
+        const p = positions();
         p[st.dir] = { name: e.name, index: list.currentIndex };
-        st.positions = p;
+        st.positionsJson = JSON.stringify(p);
     }
 
     function activate(i) {
@@ -172,7 +186,7 @@ Item {
     }
 
     function restoreSelection() {
-        const pos = st.positions[st.dir];
+        const pos = positions()[st.dir];
         let idx = -1;
         if (pos) {
             idx = entries.findIndex(e => e.kind !== "up" && e.name === pos.name);
@@ -264,7 +278,7 @@ Item {
         const e = selected();
         return {
             dir: st.dir,
-            depth: st.history.length,
+            depth: history().length,
             index: list.currentIndex,
             selected: e ? e.name : "",
             kind: e ? e.kind : "",

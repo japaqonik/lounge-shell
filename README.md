@@ -7,7 +7,7 @@ with a USB air-mouse remote: arrow keys, Enter, Back and Home.
 - Main menu with large app tiles (Browser, Files) plus Settings and Power in
   the corner.
 - A console-style file browser that plays videos in VLC.
-- Chromium in kiosk mode.
+- Chromium in a maximized window with tabs (Home closes it).
 - One app at a time. Home closes the running app and takes you back to the
   launcher.
 - A settings screen for display mode and scale (with a 15 s confirmation),
@@ -69,7 +69,7 @@ The first run on the Pi must check every **[VERIFY-PI]** item in the spec
 ### Daily workflow
 
 ```sh
-make watch   # terminal 1: sync shell/ on every save; Quickshell hot-reloads
+make watch   # terminal 1: sync shell/ on every save; QML hot-reloads, a .js change restarts the launcher
 make logs    # terminal 2: launcher log
 make shot    # screenshot of the TV to shot-<time>.png
 make system  # after changing deploy/pi/* (add `make session` for labwc autostart)
@@ -145,7 +145,7 @@ change any QML.
 ```js
 { id: "youtube", label: "YouTube", icon: "youtube",
   cmd: ["chromium", "--kiosk", "--ozone-platform=wayland", "--user-data-dir=$HOME/.config/lounge/chromium-yt"],
-  args: ["https://www.youtube.com/tv"] }
+  args: ["https://www.youtube.com"] }
 ```
 
 ## Troubleshooting

@@ -52,7 +52,7 @@ first full test run on the Pi (see §14).
 | F1 | Main menu | Two large application tiles (Browser, Files) and small round icons in the top-right corner (Settings, Power) next to a clock. |
 | F2 | File browser | Console-style directory listing navigated with the arrow keys. |
 | F3 | Playback | Selecting a video file launches VLC in fullscreen. |
-| F4 | Browser | Chromium in kiosk mode. |
+| F4 | Browser | Chromium in a maximized window with tabs (not kiosk), so several pages can be open. Home closes the whole browser. |
 | F5 | One app at a time | Either the browser or VLC, never both and never two instances, even after a launcher restart. |
 | F6 | Home | The Home button closes the running application and returns to the launcher. Back belongs to the application (browser history) and to launcher navigation. |
 | F7 | Settings screen | Display (mode, scale), start directory, browser start page, theme, system info. |
@@ -344,7 +344,7 @@ Defaults (`config.js`):
 | App | Command (after `lounge-run <id>`) |
 |---|---|
 | VLC | `vlc --fullscreen --play-and-exit --no-video-title-show --no-qt-privacy-ask <path>` |
-| Browser | `chromium --kiosk --ozone-platform=wayland --user-data-dir=$HOME/.config/lounge/chromium --no-first-run --disable-session-crashed-bubble --noerrdialogs --password-store=basic <url>` |
+| Browser | `chromium --start-maximized --ozone-platform=wayland --user-data-dir=$HOME/.config/lounge/chromium --no-first-run --disable-session-crashed-bubble --noerrdialogs --password-store=basic <url>` |
 
 `$HOME` and `~` in commands are expanded by `Config` (not by a shell).
 UI scaling of both apps comes from the compositor (§10), not from
@@ -516,7 +516,7 @@ support (the user just waits 15 s).
 {
   "display": { "mode": "3840x2160@30", "scale": 2 },
   "video":   { "startDir": "/home/pi/Videos" },
-  "browser": { "startUrl": "https://www.youtube.com/tv" },
+  "browser": { "startUrl": "https://www.youtube.com" },
   "theme":   { "accent": "#4fc3f7", "fontScale": 1.0 },
   "dev":     { "fakeApps": false }
 }
@@ -552,7 +552,7 @@ var video   = { extensions: ["mkv","mp4","avi","mov","webm","m4v","ts","mpg","mp
                 startDir: "~/Videos", showHidden: false,
                 player: ["vlc","--fullscreen","--play-and-exit","--no-video-title-show","--no-qt-privacy-ask"],
                 mountRoots: ["/media/$USER", "/run/media/$USER"] };
-var browser = { startUrl: "https://www.youtube.com/tv", startPages: [ {label, url}, ... ] };
+var browser = { startUrl: "https://www.youtube.com", startPages: [ {label, url}, ... ] };
 var keys    = { up: ["Up"], down: ["Down"], left: ["Left"], right: ["Right"],
                 accept: ["Return","Enter","Space","MouseLeft"], back: ["Escape","Backspace","Back","MouseRight"],
                 pageUp: ["PageUp"], pageDown: ["PageDown"], home: ["HomePage"] };
@@ -610,6 +610,11 @@ name (`globe`, `folder`, `settings`, `power`, `play`, `youtube`, `app`).
   on the real TV, over SSH. A local mode (§12) covers fast iteration and
   automated tests without the Pi.
 - Fast loop: save → `rsync` → Quickshell hot-reloads itself in under a second.
+  Exception, found on the Pi: changes to `.js` files (`config.js`, `KeyMap.js`)
+  are not hot-reloaded. Quickshell 0.3.2 does not watch imported `.js` files,
+  and Qt caches compiled `.js` modules per process, so even a reload keeps the
+  old code. `make sync` therefore restarts `lounge.service` when a `.js` file
+  changed (this also stops a running app). `settings.json` stays live.
   Quickshell watches every file it loaded from the config directory
   (`Quickshell.watchFiles`, default `true`), including singletons and `qmldir`.
   **[VERIFY-PI]** that changes to `qmldir` are picked up; if not,

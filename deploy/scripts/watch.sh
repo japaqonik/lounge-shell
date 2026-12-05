@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Sync shell/ to the Pi on every change (Quickshell hot-reloads by itself).
+# Sync shell/ to the Pi on every change. Quickshell hot-reloads QML by itself;
+# sync.sh restarts the launcher when a .js file changed.
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 
