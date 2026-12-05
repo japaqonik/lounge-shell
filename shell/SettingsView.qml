@@ -39,7 +39,7 @@ Item {
     }
     function startPageLabel(url) {
         const p = (Config.browser.startPages || []).find(x => x.url === url);
-        return p ? p.label : url;
+        return p ? p.label : (url || "None");
     }
     function accentLabel(c) {
         const a = (Config.theme.accents || []).find(x => String(x.color).toLowerCase() === String(c).toLowerCase());

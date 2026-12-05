@@ -554,7 +554,7 @@ var video   = { extensions: ["mkv","mp4","avi","mov","webm","m4v","ts","mpg","mp
                 startDir: "~/Videos", showHidden: false,
                 player: ["vlc","--fullscreen","--play-and-exit","--no-video-title-show","--no-qt-privacy-ask"],
                 mountRoots: ["/media/$USER", "/run/media/$USER"] };
-var browser = { startUrl: "https://www.youtube.com", startPages: [ {label, url}, ... ] };
+var browser = { uiScale: 2, startUrl: "", startPages: [ {label, url}, ... ] };  // "" = no start page: Chromium's own "On startup" setting (e.g. restore tabs) decides
 var keys    = { up: ["Up"], down: ["Down"], left: ["Left"], right: ["Right"],
                 accept: ["Return","Enter","Space","MouseLeft"], back: ["Escape","Backspace","Back","MouseRight"],
                 pageUp: ["PageUp"], pageDown: ["PageDown"], home: ["HomePage"] };

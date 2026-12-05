@@ -166,7 +166,7 @@ sleep 0.3
 
 act up up accept
 assert_eq "startUrl" "$(q .settings.picker)" "start page picker"
-act down accept
+act down down accept
 sleep 0.4
 assert_eq "https://duckduckgo.com" "$(jq -r .browser.startUrl "$LOUNGE_SETTINGS")" "start page saved"
 

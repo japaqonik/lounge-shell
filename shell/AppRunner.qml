@@ -55,7 +55,7 @@ Singleton {
             extra = [a];
         else if (app.args && app.args.length > 0)
             extra = app.args;
-        else if (app.useStartUrl)
+        else if (app.useStartUrl && Config.browser.startUrl)
             extra = [Config.browser.startUrl];
         else
             extra = [];

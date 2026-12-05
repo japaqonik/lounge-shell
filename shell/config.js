@@ -49,9 +49,12 @@ var browser = {
     // Chromium on Wayland: the factor multiplies the output scale; above 3 it
     // stops growing.
     uiScale: 2,
-    // youtube.com/tv only works with a TV user agent; it redirects Chromium here.
-    startUrl: "https://www.youtube.com",
+    // Page opened on every start, in addition to whatever Chromium restores.
+    // "" = none: Chromium's own "On startup" setting decides (e.g. restore the
+    // previous tabs). youtube.com/tv only works with a TV user agent.
+    startUrl: "",
     startPages: [
+        { label: "None (browser's own startup setting)", url: "" },
         { label: "YouTube", url: "https://www.youtube.com" },
         { label: "DuckDuckGo", url: "https://duckduckgo.com" },
         { label: "Google", url: "https://www.google.com" },
