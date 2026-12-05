@@ -46,6 +46,18 @@
     </context>
   </mouse>
 
+  <!--
+    Pointer speed for the air mouse (and any other mouse): -1.0 (slow) .. 1.0
+    (fast), 0 = libinput default. "adaptive" acceleration: a quick flick crosses
+    the 4K screen, a slow movement stays precise. Apply with `make system`.
+  -->
+  <libinput>
+    <device category="default">
+      <pointerSpeed>0.6</pointerSpeed>
+      <accelProfile>adaptive</accelProfile>
+    </device>
+  </libinput>
+
   <windowRules>
     <windowRule identifier="*" serverDecoration="no">
       <action name="Maximize" />
