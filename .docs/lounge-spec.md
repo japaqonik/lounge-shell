@@ -170,6 +170,7 @@ lounge-shell/
 │       ├── build-quickshell.sh  # uploaded and run by `make build-qs`
 │       ├── labwc/               # autostart, rc.xml
 │       ├── systemd/             # lounge.service
+│       ├── qt6ct/               # qt6ct.conf: dark Qt 6 palette for VLC
 │       ├── bin/                 # lounge-run, lounge-wait, lounge-stop, lounge-status,
 │       │                        # lounge-apply-display, lounge-info, lounge-wifi, lounge-chromium
 │       └── profile/             # bash_profile snippet (start labwc on tty1)
@@ -359,17 +360,24 @@ Defaults (`config.js`):
 
 | App | Command (after `lounge-run <id>`) |
 |---|---|
-| VLC (video) | `env QT_SCALE_FACTOR={appScale} vlc --fullscreen --play-and-exit --no-video-title-show --no-qt-privacy-ask <path>` |
+| VLC (video) | `env QT_SCALE_FACTOR={appScale} QT_QPA_PLATFORMTHEME=qt6ct vlc --fullscreen --play-and-exit --no-video-title-show --no-qt-privacy-ask <path>` |
 | Console | `foot --fullscreen --app-id=lounge-console --font=monospace:size={appScale*16}` |
 | Browser | `lounge-chromium --start-maximized --ozone-platform=wayland --user-data-dir=$HOME/.config/lounge/chromium --no-first-run --disable-session-crashed-bubble --noerrdialogs --password-store=basic --force-dark-mode --force-device-scale-factor={uiScale} <url>`; `{uiScale}` is replaced with `browser.uiScale` (default 2: the browser UI, which page zoom cannot enlarge, is twice the launcher scale; on the Pi the factor multiplies the output scale and stops growing above 3) |
 
 `$HOME` and `~` in commands are expanded by `Config` (not by a shell).
 `{appScale}` is replaced with `ui.appScale` (default 2) and `{appScale*N}` with
-N times it, rounded (font sizes): VLC (Qt 5, native Wayland, no Xwayland on
+N times it, rounded (font sizes): VLC (Qt 6, native Wayland, no Xwayland on
 the Pi) ignores the output scale and draws its menus and controls at 4K size
 without `QT_SCALE_FACTOR`; foot follows the output scale but its default size
 is too small from the couch. Verified on the Pi: `QT_SCALE_FACTOR=2` doubles
 VLC's interface.
+
+VLC 3 has no dark mode (VLC 4 has one, but it is not packaged). The
+Raspberry Pi OS build of VLC 3 uses **Qt 6** (`vlc-plugin-qt` depends on
+`libqt6gui6`; it searches `qt6/plugins/platformthemes`), so its interface
+takes the palette from qt6ct: `QT_QPA_PLATFORMTHEME=qt6ct` plus
+`deploy/pi/qt6ct/qt6ct.conf` (Fusion style, qt6ct's "darker" colors),
+deployed to `~/.config/qt6ct/` by `make system`. Only VLC sets the variable.
 UI scaling of both apps comes from the compositor (§10), not from
 `--force-device-scale-factor`.
 
@@ -747,7 +755,7 @@ lists targets from `## comments`.
 
 | Target | Behaviour |
 |---|---|
-| `make setup` | One-time Pi setup over `pi_tty`: install packages (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, libinput-tools, foot; `fontconfig` and `fonts-dejavu-core`, because Lite ships no fonts at all; git, cmake, ninja-build, pkg-config, ccache, spirv-tools, Qt6 base/declarative/wayland/svg/shadertools dev packages including the `-private-dev` variants, libwayland-dev, wayland-protocols, libcli11-dev, libjemalloc-dev, libdrm-dev) and the QML runtime modules (`qml6-module-qtquick`, `qml6-module-qt-labs-folderlistmodel`, …) plus `qt6-svg-plugins` for the SVG icons. All names verified with `apt-cache policy` on Trixie. Then `make system`, console autologin (`raspi-config nonint do_boot_behaviour B2`), and an idempotent append of the profile snippet to `~/.bash_profile` (marker comment). |
+| `make setup` | One-time Pi setup over `pi_tty`: install packages (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, libinput-tools, foot, qt6ct; `fontconfig` and `fonts-dejavu-core`, because Lite ships no fonts at all; git, cmake, ninja-build, pkg-config, ccache, spirv-tools, Qt6 base/declarative/wayland/svg/shadertools dev packages including the `-private-dev` variants, libwayland-dev, wayland-protocols, libcli11-dev, libjemalloc-dev, libdrm-dev) and the QML runtime modules (`qml6-module-qtquick`, `qml6-module-qt-labs-folderlistmodel`, …) plus `qt6-svg-plugins` for the SVG icons. All names verified with `apt-cache policy` on Trixie. Then `make system`, console autologin (`raspi-config nonint do_boot_behaviour B2`), and an idempotent append of the profile snippet to `~/.bash_profile` (marker comment). |
 | `make build-qs` | Uploads `deploy/pi/build-quickshell.sh` and runs it with a tty: clone/fetch `QS_REPO` into `~/src/quickshell`, checkout `QS_REF`, `cmake -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DDISTRIBUTOR="lounge-shell" $LEAN_OPTS $QS_CMAKE_OPTS`, where `LEAN_OPTS` disables the features the launcher does not use (crash handler, X11, i3, Hyprland, screencopy, PipeWire, PAM, polkit, greetd, UPower, tray, MPRIS, notifications, Bluetooth, network) and with them their build dependencies, `cmake --build -j$QS_JOBS`, `sudo cmake --install`, write the commit hash to `~/.lounge-quickshell.rev`. |
 | `make sync` | `rsync -az --delete` of `shell/` to `~/.config/quickshell/$QS_CONFIG/` (excludes editor files, `.git`, `*.qmlc`). |
 | `make watch` | Initial sync, then sync on every change in `shell/` (`inotifywait -r -m` on close_write, create, delete, move; ~150 ms debounce). A sync error is printed and does not stop the loop. |

@@ -42,6 +42,8 @@ var files = {
     // USB sticks: subdirectories of these are listed at the top of startDir.
     mountRoots: ["/media/$USER", "/run/media/$USER"],
     // File types, matched by extension (case-insensitive); the first match wins.
+    // VLC: QT_SCALE_FACTOR enlarges its Qt 6 interface, qt6ct makes it dark
+    // (deploy/pi/qt6ct/qt6ct.conf, Fusion style with the "darker" colors).
     // "open" is the command: "{file}" is replaced with the file path, or the
     // path is appended when there is no "{file}". {appScale} as in ui.appScale. An empty "open" (or none)
     // means the type is shown with its icon but cannot be opened.
@@ -53,20 +55,20 @@ var files = {
         {
             id: "video", label: "Video", icon: "film",
             extensions: ["mkv", "mp4", "avi", "mov", "webm", "m4v", "ts", "mpg", "mpeg", "wmv", "flv", "3gp"],
-            open: ["env", "QT_SCALE_FACTOR={appScale}", "vlc", "--fullscreen", "--play-and-exit",
+            open: ["env", "QT_SCALE_FACTOR={appScale}", "QT_QPA_PLATFORMTHEME=qt6ct", "vlc", "--fullscreen", "--play-and-exit",
                    "--no-video-title-show", "--no-qt-privacy-ask"]
         },
         {
             id: "audio", label: "Music", icon: "music",
             extensions: ["mp3", "flac", "ogg", "oga", "opus", "m4a", "aac", "wav", "wma", "alac"],
-            open: ["env", "QT_SCALE_FACTOR={appScale}", "vlc", "--fullscreen", "--play-and-exit",
+            open: ["env", "QT_SCALE_FACTOR={appScale}", "QT_QPA_PLATFORMTHEME=qt6ct", "vlc", "--fullscreen", "--play-and-exit",
                    "--no-qt-privacy-ask"]
         },
         {
             id: "image", label: "Image", icon: "image",
             extensions: ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff"],
             // VLC shows a still image until Home is pressed.
-            open: ["env", "QT_SCALE_FACTOR={appScale}", "vlc", "--fullscreen", "--image-duration=-1",
+            open: ["env", "QT_SCALE_FACTOR={appScale}", "QT_QPA_PLATFORMTHEME=qt6ct", "vlc", "--fullscreen", "--image-duration=-1",
                    "--no-video-title-show", "--no-qt-privacy-ask"]
         }
     ]
