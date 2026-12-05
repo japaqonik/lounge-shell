@@ -53,7 +53,7 @@
   -->
   <libinput>
     <device category="default">
-      <pointerSpeed>0.6</pointerSpeed>
+      <pointerSpeed>0.8</pointerSpeed>
       <accelProfile>adaptive</accelProfile>
     </device>
   </libinput>
