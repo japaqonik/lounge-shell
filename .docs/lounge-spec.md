@@ -344,7 +344,7 @@ Defaults (`config.js`):
 | App | Command (after `lounge-run <id>`) |
 |---|---|
 | VLC | `vlc --fullscreen --play-and-exit --no-video-title-show --no-qt-privacy-ask <path>` |
-| Browser | `lounge-chromium --start-maximized --ozone-platform=wayland --user-data-dir=$HOME/.config/lounge/chromium --no-first-run --disable-session-crashed-bubble --noerrdialogs --password-store=basic <url>` |
+| Browser | `lounge-chromium --start-maximized --ozone-platform=wayland --user-data-dir=$HOME/.config/lounge/chromium --no-first-run --disable-session-crashed-bubble --noerrdialogs --password-store=basic --force-dark-mode --force-device-scale-factor={uiScale} <url>`; `{uiScale}` is replaced with `browser.uiScale` (default 2: the browser UI, which page zoom cannot enlarge, is twice the launcher scale; on the Pi the factor multiplies the output scale and stops growing above 3) |
 
 `$HOME` and `~` in commands are expanded by `Config` (not by a shell).
 UI scaling of both apps comes from the compositor (§10), not from

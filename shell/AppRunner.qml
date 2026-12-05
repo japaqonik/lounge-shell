@@ -59,7 +59,8 @@ Singleton {
             extra = [Config.browser.startUrl];
         else
             extra = [];
-        return app.cmd.concat(extra);
+        const uiScale = String(Number(Config.browser.uiScale) || 1);
+        return app.cmd.concat(extra).map(s => String(s).replace("{uiScale}", uiScale));
     }
 
     function launch(appId, argv) {

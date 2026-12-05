@@ -21,7 +21,9 @@ var apps = [
               "--no-first-run", "--disable-session-crashed-bubble",
               "--noerrdialogs", "--password-store=basic",
               // Dark browser UI; pages that support a dark theme use it too.
-              "--force-dark-mode"],
+              "--force-dark-mode",
+              // {uiScale} is replaced with browser.uiScale.
+              "--force-device-scale-factor={uiScale}"],
         useStartUrl: true
     },
     { id: "files", label: "Files", icon: "folder", view: "files" }
@@ -42,6 +44,11 @@ var video = {
 };
 
 var browser = {
+    // Browser UI and pages relative to the display scale: 2 = twice as big as
+    // the launcher's scale (readable from the couch). Measured on the Pi 5 with
+    // Chromium on Wayland: the factor multiplies the output scale; above 3 it
+    // stops growing.
+    uiScale: 2,
     // youtube.com/tv only works with a TV user agent; it redirects Chromium here.
     startUrl: "https://www.youtube.com",
     startPages: [
