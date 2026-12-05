@@ -303,6 +303,7 @@ act back up
 assert_eq "console" "$(q .settings.selected)" "Console row"
 act accept
 assert_eq "running:terminal" "$($QS_CMD ipc call app status)" "Console starts the terminal"
+assert_true "{appScale*15} expanded to 30 (ui.appScale 2)" pgrep -f "^sleep 30\$"
 $QS_CMD ipc call app home >/dev/null
 wait_for 5 is_idle
 assert_eq "settings" "$(q .view)" "Home closes it, back in Settings"

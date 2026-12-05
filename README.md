@@ -171,7 +171,11 @@ replaces the defaults, so copy the defaults you want to keep:
 ] } }
 ```
 
-The last entry has no `open`, so text files are listed but do not open. Icons: `file`, `film`,
+The last entry has no `open`, so text files are listed but do not open.
+
+VLC and the console are drawn `ui.appScale` times bigger (default 2), like the
+browser with `browser.uiScale`. In commands, `{appScale}` becomes that value
+and `{appScale*16}` becomes 16 times it (used for the console font size). Icons: `file`, `film`,
 `music`, `image`, or any name from `shell/assets/icons/`.
 
 ## Troubleshooting

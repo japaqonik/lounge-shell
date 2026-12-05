@@ -65,7 +65,15 @@ Singleton {
         else
             extra = [];
         const uiScale = String(Number(Config.browser.uiScale) || 1);
-        return app.cmd.concat(extra).map(s => String(s).replace("{uiScale}", uiScale));
+        return expandArgs(app.cmd.concat(extra)).map(s => s.replace("{uiScale}", uiScale));
+    }
+
+    // Replaces {appScale} with ui.appScale and {appScale*N} with N times it
+    // (rounded): the scale of VLC, the console, ... relative to the display.
+    function expandArgs(list) {
+        const scale = Number(Config.ui.appScale) || 1;
+        return list.map(s => String(s).replace(/\{appScale(?:\*(\d+(?:\.\d+)?))?\}/g,
+            (m, n) => n ? String(Math.round(scale * Number(n))) : String(scale)));
     }
 
     // Command for opening `path` with a file type's "open" command; null when
@@ -75,8 +83,8 @@ Singleton {
         if (cmd.length === 0)
             return null;
         if (cmd.some(s => String(s).indexOf("{file}") >= 0))
-            return cmd.map(s => String(s).split("{file}").join(path));
-        return cmd.concat([path]);
+            return expandArgs(cmd).map(s => s.split("{file}").join(path));
+        return expandArgs(cmd).concat([path]);
     }
 
     // Opens a file with the program configured for its type.

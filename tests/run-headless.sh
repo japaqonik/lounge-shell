@@ -60,7 +60,7 @@ cat >"$LOUNGE_SETTINGS" <<EOF
     ]
   },
   "display": { "confirmSeconds": 3 },
-  "terminal": { "label": "Console", "cmd": ["sleep", "30"] },
+  "terminal": { "label": "Console", "cmd": ["sleep", "{appScale*15}"] },
   "apps": [
     { "id": "browser", "label": "Browser", "icon": "globe", "cmd": ["sleep", "60"], "useStartUrl": true },
     { "id": "files", "label": "Files", "icon": "folder", "view": "files" }

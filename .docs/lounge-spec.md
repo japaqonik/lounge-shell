@@ -359,10 +359,17 @@ Defaults (`config.js`):
 
 | App | Command (after `lounge-run <id>`) |
 |---|---|
-| VLC (video) | `vlc --fullscreen --play-and-exit --no-video-title-show --no-qt-privacy-ask <path>` |
+| VLC (video) | `env QT_SCALE_FACTOR={appScale} vlc --fullscreen --play-and-exit --no-video-title-show --no-qt-privacy-ask <path>` |
+| Console | `foot --fullscreen --app-id=lounge-console --font=monospace:size={appScale*16}` |
 | Browser | `lounge-chromium --start-maximized --ozone-platform=wayland --user-data-dir=$HOME/.config/lounge/chromium --no-first-run --disable-session-crashed-bubble --noerrdialogs --password-store=basic --force-dark-mode --force-device-scale-factor={uiScale} <url>`; `{uiScale}` is replaced with `browser.uiScale` (default 2: the browser UI, which page zoom cannot enlarge, is twice the launcher scale; on the Pi the factor multiplies the output scale and stops growing above 3) |
 
 `$HOME` and `~` in commands are expanded by `Config` (not by a shell).
+`{appScale}` is replaced with `ui.appScale` (default 2) and `{appScale*N}` with
+N times it, rounded (font sizes): VLC (Qt 5, native Wayland, no Xwayland on
+the Pi) ignores the output scale and draws its menus and controls at 4K size
+without `QT_SCALE_FACTOR`; foot follows the output scale but its default size
+is too small from the couch. Verified on the Pi: `QT_SCALE_FACTOR=2` doubles
+VLC's interface.
 UI scaling of both apps comes from the compositor (§10), not from
 `--force-device-scale-factor`.
 

@@ -43,7 +43,7 @@ var files = {
     mountRoots: ["/media/$USER", "/run/media/$USER"],
     // File types, matched by extension (case-insensitive); the first match wins.
     // "open" is the command: "{file}" is replaced with the file path, or the
-    // path is appended when there is no "{file}". An empty "open" (or none)
+    // path is appended when there is no "{file}". {appScale} as in ui.appScale. An empty "open" (or none)
     // means the type is shown with its icon but cannot be opened.
     // "icon": file, film, music, image (or any icon in assets/icons); default file.
     // To add a type, add an entry, e.g. in settings.json (the array replaces
@@ -53,20 +53,21 @@ var files = {
         {
             id: "video", label: "Video", icon: "film",
             extensions: ["mkv", "mp4", "avi", "mov", "webm", "m4v", "ts", "mpg", "mpeg", "wmv", "flv", "3gp"],
-            open: ["vlc", "--fullscreen", "--play-and-exit", "--no-video-title-show",
-                   "--no-qt-privacy-ask"]
+            open: ["env", "QT_SCALE_FACTOR={appScale}", "vlc", "--fullscreen", "--play-and-exit",
+                   "--no-video-title-show", "--no-qt-privacy-ask"]
         },
         {
             id: "audio", label: "Music", icon: "music",
             extensions: ["mp3", "flac", "ogg", "oga", "opus", "m4a", "aac", "wav", "wma", "alac"],
-            open: ["vlc", "--fullscreen", "--play-and-exit", "--no-qt-privacy-ask"]
+            open: ["env", "QT_SCALE_FACTOR={appScale}", "vlc", "--fullscreen", "--play-and-exit",
+                   "--no-qt-privacy-ask"]
         },
         {
             id: "image", label: "Image", icon: "image",
             extensions: ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff"],
             // VLC shows a still image until Home is pressed.
-            open: ["vlc", "--fullscreen", "--image-duration=-1", "--no-video-title-show",
-                   "--no-qt-privacy-ask"]
+            open: ["env", "QT_SCALE_FACTOR={appScale}", "vlc", "--fullscreen", "--image-duration=-1",
+                   "--no-video-title-show", "--no-qt-privacy-ask"]
         }
     ]
 };
@@ -74,7 +75,8 @@ var files = {
 // Console (Settings → Console): a full-screen terminal. Home closes it.
 var terminal = {
     label: "Console",
-    cmd: ["foot", "--fullscreen", "--app-id=lounge-console", "--font=monospace:size=16"]
+    // {appScale*16}: 16 pt times ui.appScale.
+    cmd: ["foot", "--fullscreen", "--app-id=lounge-console", "--font=monospace:size={appScale*16}"]
 };
 
 var browser = {
@@ -123,7 +125,12 @@ var ui = {
     layout: "row",           // "row" or "grid"
     gridColumns: 4,
     background: "",          // image path, empty = solid color
-    fullscreen: false        // labwc maximizes the window; true = request fullscreen
+    fullscreen: false,       // labwc maximizes the window; true = request fullscreen
+    // VLC and the console relative to the display scale: 2 = twice as big
+    // (readable from the couch). In commands, "{appScale}" is replaced with
+    // this value and "{appScale*N}" with N times it (rounded), e.g. a font size.
+    // Qt apps (VLC) get it through QT_SCALE_FACTOR.
+    appScale: 2
 };
 
 var theme = {
