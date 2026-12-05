@@ -33,15 +33,21 @@ V="$TMP/videos"
 mkdir -p "$V/Movies" "$V/Series/Season 1" "$V/Empty" "$V/.hidden-dir" "$TMP/media/USB Stick/clips"
 touch "$V/Movies/alpha.mkv" "$V/Movies/Beta.MP4" "$V/Movies/zażółć gęślą.mkv" \
       "$V/Series/Season 1/e01.mkv" "$V/Series/Season 1/e02.mkv" \
+      "$V/Series/Season 1/e2.mkv" "$V/Series/Season 1/e10.mkv" "$V/cover.jpg" \
       "$V/notes.txt" "$V/.secret.mkv" "$V/intro.webm" "$TMP/media/USB Stick/clips/c.avi"
 
-# Fixture settings: fake player, fixture paths, short display confirmation.
+# Fixture settings: fake player (videos), images without a program, fixture
+# paths, short display confirmation.
 cat >"$LOUNGE_SETTINGS" <<EOF
 {
-  "video": {
+  "files": {
     "startDir": "$V",
     "mountRoots": ["$TMP/media"],
-    "player": ["sh", "-c", "sleep \${LOUNGE_FAKE_PLAY:-2}", "fake-player"]
+    "types": [
+      { "id": "video", "label": "Video", "tag": "V", "extensions": ["mkv", "mp4", "webm", "avi"],
+        "open": ["sh", "-c", "sleep \${LOUNGE_FAKE_PLAY:-2}", "fake-player"] },
+      { "id": "image", "label": "Image", "tag": "I", "extensions": ["jpg"] }
+    ]
   },
   "display": { "confirmSeconds": 3 },
   "apps": [

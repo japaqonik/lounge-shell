@@ -49,7 +49,13 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onEntered: root.hovered()
+        id: hoverArea
+        // Only real pointer movement selects (see Pointer.qml).
+        onPositionChanged: mouse => {
+            if (Pointer.moved(hoverArea, mouse.x, mouse.y)) {
+                root.hovered();
+            }
+        }
         acceptedButtons: Qt.NoButton   // hover only; clicks are mapped in shell.qml
     }
 }

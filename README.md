@@ -6,7 +6,8 @@ with a USB air-mouse remote: arrow keys, Enter, Back and Home.
 
 - Main menu with large app tiles (Browser, Files) plus Settings and Power in
   the corner.
-- A console-style file browser that plays videos in VLC.
+- A console-style file browser over the whole file system. Videos, music and
+  images open in VLC; the program for each file type is configurable.
 - Chromium in a maximized window with tabs (Home closes it).
 - One app at a time. Home closes the running app and takes you back to the
   launcher.
@@ -72,6 +73,7 @@ The first run on the Pi must check every **[VERIFY-PI]** item in the spec
 make watch   # terminal 1: sync shell/ on every save; QML hot-reloads, a .js change restarts the launcher
 make logs    # terminal 2: launcher log
 make shot    # screenshot of the TV to shot-<time>.png
+make tour T=files  # scripted walk through a view, screenshots to .local/shots/pi/…/report.png
 make system  # after changing deploy/pi/* (add `make session` for labwc autostart)
 ```
 
@@ -90,7 +92,8 @@ The default mapping is in `shell/config.js` → `keys`, using Qt key names:
 Mouse buttons work like keys: `MouseLeft`, `MouseRight`, `MouseMiddle`,
 `MouseBack`, `MouseForward`. A mapped click acts on the highlighted item, not on
 the item under the pointer, so an air mouse whose OK button sends a left click
-behaves like Enter. Hovering still moves the highlight.
+behaves like Enter. Moving the pointer over an item still moves the highlight
+(a resting pointer never does, even when the list scrolls under it).
 
 To find out what your remote sends, run `make keys` and press its buttons.
 `libinput` prints the key name, e.g. `KEY_HOMEPAGE (172)`, or `BTN_LEFT` for
@@ -147,6 +150,27 @@ change any QML.
   cmd: ["lounge-chromium", "--kiosk", "--ozone-platform=wayland", "--user-data-dir=$HOME/.config/lounge/chromium-yt"],
   args: ["https://www.youtube.com"] }
 ```
+
+### File types
+
+The file browser lists every file. A file opens only if its extension belongs
+to a type in `files.types` that has an `open` command. Other files are dimmed
+and Enter does nothing. The defaults are video (`[V]`), music (`[A]`) and
+images (`[I]`), all opened with VLC. `{file}` in the command is replaced with
+the path. Without `{file}`, the path is appended. In `settings.json` the list
+replaces the defaults, so copy the defaults you want to keep:
+
+```json
+{ "files": { "types": [
+  { "id": "video", "label": "Video", "tag": "V", "extensions": ["mkv", "mp4"],
+    "open": ["vlc", "--fullscreen", "--play-and-exit"] },
+  { "id": "image", "label": "Image", "tag": "I", "extensions": ["jpg", "png"],
+    "open": ["imv", "-f", "{file}"] },
+  { "id": "text", "label": "Text", "tag": "T", "extensions": ["txt"] }
+] } }
+```
+
+The last entry has no `open`, so text files get a tag but do not open.
 
 ## Troubleshooting
 

@@ -154,7 +154,8 @@ lounge-shell/
 │   ├── AppRunner.qml            # singleton: process state machine, lock, adoption, `app` IPC
 │   ├── KeyMap.js                # key name ↔ Qt.Key mapping, event → action
 │   ├── MainMenu.qml             # tiles + corner icons, two focus zones
-│   ├── FileBrowser.qml          # directory listing, history, position memory, pick mode
+│   ├── FileBrowser.qml          # file system listing, file types, position memory, pick mode
+│   ├── Pointer.qml              # hover selects only on real pointer movement
 │   ├── SettingsView.qml         # settings list and value pickers
 │   ├── PowerDialog.qml          # Cancel / Restart / Power off
 │   ├── ConfirmDisplayDialog.qml # 15 s "Keep this setting?" countdown
@@ -222,6 +223,10 @@ them with `keyd` or a udev hwdb entry.
   click) after moving with the arrows activates the highlighted item, not
   whatever lies under a stray pointer. Modal scrims block hover but let clicks
   through to the mapper. The wheel scrolls lists.
+- **Hover needs real movement.** When a list reloads or scrolls under a
+  resting pointer, Qt reports hover over the item now under it. `Pointer.qml`
+  remembers the last pointer position in scene coordinates; hover selects only
+  when it changed, so a parked air-mouse pointer cannot steal the selection.
 - **Debounce after returning from an app.** For `input.debounceMs` (default
   300 ms) after an application exits, `accept` is ignored so that a held Enter
   key does not relaunch anything.
@@ -335,7 +340,7 @@ quickshell -c lounge ipc call app launch <id> <arg>   # → true | false
 
 | `appId` | argv |
 |---|---|
-| `vlc` | `Config.video.player + [arg]` (arg = file path) |
+| a file type id (`video`, `audio`, `image`, …) | the type's `open` command with the file path (`arg`), see §6.2 |
 | any app with `cmd` in `Config.apps` | `cmd + [arg or browser start URL or app.args...]` |
 | `fake` | `["sleep", arg]` — only when `Config.dev.fakeApps` is true (pipeline tests) |
 
@@ -343,7 +348,7 @@ Defaults (`config.js`):
 
 | App | Command (after `lounge-run <id>`) |
 |---|---|
-| VLC | `vlc --fullscreen --play-and-exit --no-video-title-show --no-qt-privacy-ask <path>` |
+| VLC (video) | `vlc --fullscreen --play-and-exit --no-video-title-show --no-qt-privacy-ask <path>` |
 | Browser | `lounge-chromium --start-maximized --ozone-platform=wayland --user-data-dir=$HOME/.config/lounge/chromium --no-first-run --disable-session-crashed-bubble --noerrdialogs --password-store=basic --force-dark-mode --force-device-scale-factor={uiScale} <url>`; `{uiScale}` is replaced with `browser.uiScale` (default 2: the browser UI, which page zoom cannot enlarge, is twice the launcher scale; on the Pi the factor multiplies the output scale and stops growing above 3) |
 
 `$HOME` and `~` in commands are expanded by `Config` (not by a shell).
@@ -374,52 +379,82 @@ the Chromium process lives until its window is closed (Pi OS ships a
 
 ### 6.1 Data source
 
-`FolderListModel` from `Qt.labs.folderlistmodel` (verified available with Qt 6
-and loadable from a Quickshell config). Properties used: `folder`,
-`showDirsFirst: true`, `sortField: Name`, `sortCaseSensitive: false`,
-`caseSensitive: false` (name filters), `showHidden`, `showDotAndDotDot: false`,
-`nameFilters` (built from `Config.video.extensions`, `*.mkv` …).
-The `status` property is used to show a "Loading…" state and to know when the
-model is ready to restore the selection.
+One `find <dir> -mindepth 1 -maxdepth 1 -printf "%Y\t%f\n"` per folder, run
+through `sh -c` by a `Process` (`%Y` gives the target type of symlinks, so
+links to folders are folders). The output starts with `=<dir>`: an answer for
+a folder the user has already left is recognised and dropped, and a request
+made while one is running is queued. `!missing` and `!denied` lines report a
+folder that does not exist or cannot be read. In the start directory the same
+call lists the sub-folders of the mount roots (`u<TAB>path` lines).
 
-### 6.2 Behaviour
+`FolderListModel` was used first and dropped: before its `folder` is set it
+lists the process's working directory, and for an empty folder it can keep the
+previous listing, so an empty `~/Videos` showed unrelated folders.
 
-- Start directory: `Settings → startDir`, default `~/Videos`. If it does not
-  exist, the home directory is used and a hint is shown.
-- First row is always `..` (`back` semantics, see below).
+### 6.2 File types
+
+`Config.files.types` is an ordered list; the first type whose `extensions`
+contain the file's extension (case-insensitive) wins:
+
+```js
+{ id: "video", label: "Video", tag: "V", extensions: ["mkv", ...], open: ["vlc", ...] }
+```
+
+- `tag` is shown as `[V]` in front of the name.
+- `open` is the command. `{file}` in any argument is replaced with the path;
+  without `{file}` the path is appended. An empty or missing `open` means the
+  type is shown but cannot be opened.
+- Defaults: video, audio (`A`) and image (`I`), all opened with VLC (images
+  with `--image-duration=-1`: shown until Home).
+- The running app id is the type id (`lounge-status` → `running:video`).
+- More types: add entries in `settings.json` (the array replaces the default
+  list, so copy the defaults you want to keep).
+
+### 6.3 Behaviour
+
+- The whole file system can be browsed.
+- Start directory: `Settings → startDir` (`files.startDir`), default
+  `~/Videos`. If it does not exist, the home directory is used and a hint is
+  shown.
+- First row is `↑ ..` (parent folder), except in `/`.
 - In the start directory, rows for removable media follow `..`: every
-  sub-directory of `/media/<user>` and `/run/media/<user>` is shown as `[U] <name>`.
-- Then directories (`[D]`), then video files (`[V]`), each group sorted
-  case-insensitively. Hidden entries are hidden unless `video.showHidden`.
-- Navigation uses a **history stack**: entering a directory (or jumping to a
-  USB mount) pushes the current directory; `back` / `..` pops it. With an empty
-  stack, `back` returns to the main menu. This makes `back` behave as "parent
-  directory" for normal navigation and returns from a USB mount to the start
+  sub-directory of the mount roots (`/media/<user>`, `/run/media/<user>`) is
+  shown as `[U] <name>`.
+- Then folders (`[D]`), then **every** file, each group in case-insensitive
+  natural order (`e2` before `e10`). Files of a type with a program are shown
+  normally with the type tag; other files are dimmed, and the line under the
+  list says "no program set for this file type". Hidden entries are hidden
+  unless `files.showHidden`.
+- `..` and `back` go to the parent folder; the folder we came from is
+  selected. `back` in `/` returns to the main menu. Entering a USB mount and
+  going back leads to the mount root (it is a real path), not to the start
   directory.
-- `accept` on a directory → enter it. On a file →
-  `AppRunner.launchById("vlc", path)`.
-- `home` → main menu (state is kept; opening Files again restores it).
-- **Position memory**: for each visited directory the selected entry *name* is
-  remembered (a map path → name) and restored when the directory is shown again,
+- `accept` on a folder → enter it. On a file with a program →
+  `AppRunner.openFile(path)`. On any other file → nothing.
+- A folder that cannot be read shows "No permission to open this folder" and
+  only `..`.
+- `home` → main menu (state is kept; opening Files again restores the folder
+  and re-reads it).
+- **Position memory**: for each visited folder the selected entry *name* is
+  remembered (a map path → name) and restored when the folder is shown again,
   including after returning from VLC. If the name no longer exists, the
   previous index (clamped) is used.
-- Header: breadcrumb path (`~` abbreviated). Footer: item count and key hints.
+- Header: breadcrumb path (`~` abbreviated). Footer: counts and key hints.
 - Long names: middle elision in the list; the full name of the selected entry
   is shown in a separate line above the footer.
-- Empty directory (no sub-directories and no videos): message
-  "No video files here".
+- Empty folder: message "Empty folder".
 - `pageUp`/`pageDown` move by one visible page; `left`/`right` do nothing
   (reserved).
 
-### 6.3 Pick mode (used by Settings → Start directory)
+### 6.4 Pick mode (used by Settings → Start directory)
 
-The same component with `pickMode: true`: only directories are listed and the
-second row is `[ Use this folder ]`. Accepting it emits `picked(path)`.
-`back` with an empty stack cancels (returns to Settings).
+The same component with `pickMode: true`: only folders are listed and the
+row after `..` is `[ Use this folder ]`. Accepting it emits `picked(path)`.
+`..` goes to the parent folder; `back` cancels (returns to Settings).
 
-### 6.4 Layout
+### 6.5 Layout
 
-Monospace font, one entry per row, text icons (`[D]`, `[V]`, `[U]`),
+Monospace font, one entry per row, text icons (`[D]`, `[U]`, type tags),
 row height ≥ 1.6 × font size, strong highlight of the selected row (accent
 border + tinted background), smooth scrolling that keeps the selection away from
 the edges (`highlightRangeMode: ApplyRange`).
@@ -517,7 +552,7 @@ support (the user just waits 15 s).
 ```json
 {
   "display": { "mode": "3840x2160@30", "scale": 2 },
-  "video":   { "startDir": "/home/pi/Videos" },
+  "files":   { "startDir": "/home/pi/Videos" },
   "browser": { "startUrl": "https://www.youtube.com" },
   "theme":   { "accent": "#4fc3f7", "fontScale": 1.0 },
   "dev":     { "fakeApps": false }
@@ -550,10 +585,10 @@ var apps = [
   { id: "files",   label: "Files",   icon: "folder", view: "files" }
   // a new tile is one entry: id, label, icon, cmd (+ args) or view
 ];
-var video   = { extensions: ["mkv","mp4","avi","mov","webm","m4v","ts","mpg","mpeg","wmv"],
-                startDir: "~/Videos", showHidden: false,
-                player: ["vlc","--fullscreen","--play-and-exit","--no-video-title-show","--no-qt-privacy-ask"],
-                mountRoots: ["/media/$USER", "/run/media/$USER"] };
+var files   = { startDir: "~/Videos", showHidden: false,
+                mountRoots: ["/media/$USER", "/run/media/$USER"],
+                types: [ { id: "video", label: "Video", tag: "V", extensions: [...], open: ["vlc", ...] },
+                         { id: "audio", ... }, { id: "image", ... } ] };  // see §6.2
 var browser = { uiScale: 2, startUrl: "", startPages: [ {label, url}, ... ] };  // "" = no start page: Chromium's own "On startup" setting (e.g. restore tabs) decides
 var keys    = { up: ["Up"], down: ["Down"], left: ["Left"], right: ["Right"],
                 accept: ["Return","Enter","Space","MouseLeft"], back: ["Escape","Backspace","Back","MouseRight"],
@@ -579,7 +614,7 @@ additionally multiplied by `theme.fontScale`.
 
 - **Theme**: accent (presets + any hex in settings.json), font scale, base colors.
 - **Applications**: tile list (e.g. YouTube as a second kiosk browser tile).
-- **File browser**: start directory, extension filter, hidden files, mount roots.
+- **File browser**: start directory, file types and their programs, hidden files, mount roots.
 - **Behaviour**: browser start page, keys, debounce, clock.
 - **Layout**: tiles in a row or a grid; solid or image background.
 
@@ -675,6 +710,7 @@ lists targets from `## comments`.
 | `make system` | Deploys `deploy/pi/*`: labwc files → `~/.config/labwc/`, service → `~/.config/systemd/user/`, `bin/*` → `~/.local/bin/` (mode 755), `daemon-reload`, then `labwc --reconfigure` (reloads `rc.xml`; falls back to SIGHUP). `autostart` changes require `make session`. |
 | `make session` | Kills labwc; tty1 autologin starts a new session, so `autostart` runs again. |
 | `make shot` | `grim` screenshot on the Pi (via `pi_gui`), copied with `scp` to `shot-<timestamp>.png`. |
+| `make tour T=files` | Screenshot tour on the Pi: copies `tests/tours/lib.sh` and `tests/tours/<T>.sh`, which drive the launcher through the `dev` IPC target and take `grim` shots (apps included); fetches them to `.local/shots/pi/<T>-<time>/` and builds a labelled `report.png` (ImageMagick). The files tour keeps demo media in `/tmp/lounge-demo` on the Pi (a test video is generated with ffmpeg on the laptop when available). |
 | `make smoke` | System health check (§13.2). |
 | `make test` | Single-instance lock test over IPC on the Pi (§13.3). |
 | `make stop-app` | Equivalent of Home: `quickshell -c lounge ipc call app home` on the Pi. |
@@ -751,17 +787,23 @@ launcher directly from the repository. Nothing in local mode touches the Pi.
 | `make local-headless` | Same, with `QT_QPA_PLATFORM=offscreen` (used by tests). |
 | `make check` | All local tests: `bash -n` + `shellcheck` (if installed) on scripts, `qmllint` on QML, unit tests, IPC lock test and UI test against a headless instance. |
 
-In dev mode (`LOUNGE_DEV=1`) an extra IPC target `dev` is enabled:
+An IPC target `dev` drives the UI from scripts (UI tests locally, screenshot
+tours on the Pi; the IPC socket is reachable only by the same user):
 
 ```
 quickshell -p shell ipc call dev action <up|down|left|right|accept|back|pageUp|pageDown|home>
-quickshell -p shell ipc call dev state      # → JSON: view, zone, index, dir, dialog, app
+quickshell -p shell ipc call dev click <MouseLeft|MouseRight|...>
+quickshell -p shell ipc call dev state        # → JSON: view, menu, files, settings, dialogs, app
+quickshell -p shell ipc call dev browse <dir> # → opens the file browser at <dir>
 quickshell -p shell ipc call dev shot <path>  # → grabs the window to a PNG
 ```
 
+Fake apps and disabled power commands still need dev mode (`LOUNGE_DEV=1`).
+
 `tests/run-headless.sh` copies `shell/` to a temporary directory (a unique
 IPC identity, so a `make local` window does not interfere), creates a fixture
-media tree and a fixture `settings.json` (fake player `sh -c "sleep N"`, fake
+media tree and a fixture `settings.json` (fake video player `sh -c "sleep N"`,
+an image type without a program, fake
 browser `sleep 60`, 3 s display confirmation), starts the instance offscreen,
 runs the given test and fails if the launcher log contains QML errors.
 `tests/ui-local.sh` saves screenshots to `.local/shots/`.
@@ -818,8 +860,8 @@ live-reloaded through `FileView.watchChanges`). Steps:
    pointer works as an extra.
 3. The menu has two large application tiles and small Settings and Power icons
    in the corner, reachable with `up`.
-4. File browser: entering a sub-directory and going back with Back all the way to
-   the menu; selection is remembered.
+4. File browser: entering a sub-directory and going back with Back (parent
+   folders) all the way to `/` and then the menu; selection is remembered.
 5. Enter on a video file starts VLC fullscreen; after the film ends or VLC is
    closed the launcher shows the same directory and selection.
 6. **Home closes VLC or the browser and returns to the launcher**; Back in the
@@ -854,8 +896,8 @@ headless instance locally:
 | `FileView` | `path`, `text()`, `setText()`, `atomicWrites`, `watchChanges`, `printErrors`, signals `loaded`, `loadFailed`, `fileChanged`, `saved`, `saveFailed` |
 | `Quickshell` global | `env(name)`, `shellDir`, `watchFiles`, `execDetached()`, `reloadCompleted` |
 | `SystemClock` | `precision`, `date`, `hours`, `minutes` |
-| `PersistentProperties` | Available; used to keep view/dir/history/positions across hot reloads |
-| `Qt.labs.folderlistmodel` | Present in Qt 6 |
+| `PersistentProperties` | Available; used to keep view/dir/positions across hot reloads |
+| `Qt.labs.folderlistmodel` | Present in Qt 6, but unreliable for this use (§6.1); not used |
 | Headless run | `QT_QPA_PLATFORM=offscreen` works with IPC; `grabToImage` works for screenshots |
 | Singletons | Files with `pragma Singleton` in the config directory are registered automatically; sub-directories are imported as `qs.<dir>` (`import qs`, `import qs.components`). No hand-written `qmldir` is needed |
 | Hot reload | Touching a loaded file reloads the config; a detached app survives and is adopted (covered by `tests/ui-local.sh`) |
@@ -878,7 +920,7 @@ Decisions:
 2. **Helper scripts** + unit tests.
 3. **Launcher skeleton**: `shell.qml`, `Config`, `Settings`, `Theme`, `KeyMap`,
    `MainMenu` (tiles, corner icons, focus zones).
-4. **FileBrowser**: model, history, position memory, filters, USB roots, pick mode.
+4. **FileBrowser**: listing, file types, position memory, USB roots, pick mode.
 5. **AppRunner**: launch/adopt/wait/stop, IPC, fake apps; IPC lock test.
 6. **PowerDialog, SettingsView, ConfirmDisplayDialog**.
 7. **Polish**: debounce, pointer, error toasts, README.

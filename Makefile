@@ -1,7 +1,7 @@
 # Lounge Shell — developer commands. Run `make help`.
 .RECIPEPREFIX = >
 .DEFAULT_GOAL := help
-.PHONY: help setup build-qs sync watch logs restart system session shot smoke test \
+.PHONY: help setup build-qs sync watch logs restart system session shot tour smoke test \
         stop-app keys ssh local local-headless check lint unit test-local test-ui clean
 
 S := deploy/scripts
@@ -41,6 +41,9 @@ session: ## Restart the labwc session on the Pi (re-runs autostart)
 
 shot: ## Screenshot of the Pi screen to shot-<time>.png
 > @$(S)/remote.sh shot
+
+tour: ## Screenshot tour on the Pi (T=files) to .local/shots/pi/<T>-<time>/report.png
+> @$(S)/tour.sh "$(T)"
 
 smoke: ## Health check of the Pi
 > @$(S)/smoke.sh

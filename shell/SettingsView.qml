@@ -26,7 +26,7 @@ Item {
     readonly property var items: [
         { id: "mode", label: "Display mode", value: String(Config.display.mode) },
         { id: "scale", label: "Display scale", value: String(Config.display.scale) + "×" },
-        { id: "startDir", label: "Start directory", value: prettyPath(Config.video.startDir) },
+        { id: "startDir", label: "Start directory", value: prettyPath(Config.files.startDir) },
         { id: "startUrl", label: "Browser start page", value: startPageLabel(Config.browser.startUrl) },
         { id: "accent", label: "Accent color", value: accentLabel(Config.theme.accent), swatch: String(Config.theme.accent) },
         { id: "fontScale", label: "Font size", value: fontLabel(Config.theme.fontScale) },
@@ -91,7 +91,7 @@ Item {
             cur = opts.findIndex(o => Number(o.value) === Number(Config.theme.fontScale));
             break;
         case "startDir":
-            dirPicker.start(Config.video.startDir);
+            dirPicker.start(Config.files.startDir);
             break;
         case "about":
             infoProc.running = true;
@@ -337,7 +337,13 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         acceptedButtons: Qt.NoButton   // hover only; clicks are mapped in shell.qml
-                        onEntered: if (root.picker === "") root.index = itemRow.index
+                        id: hoverArea
+                        // Only real pointer movement selects (see Pointer.qml).
+                        onPositionChanged: mouse => {
+                            if (Pointer.moved(hoverArea, mouse.x, mouse.y)) {
+                                if (root.picker === "") root.index = itemRow.index;
+                            }
+                        }
                     }
                 }
             }
@@ -412,7 +418,13 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.NoButton   // hover only; clicks are mapped in shell.qml
-                    onEntered: root.pickerIndex = optRow.index
+                    id: hoverArea
+                    // Only real pointer movement selects (see Pointer.qml).
+                    onPositionChanged: mouse => {
+                        if (Pointer.moved(hoverArea, mouse.x, mouse.y)) {
+                            root.pickerIndex = optRow.index;
+                        }
+                    }
                 }
             }
         }
@@ -474,7 +486,7 @@ Item {
             reloadId: "dirPicker"
             onExitRequested: root.picker = ""
             onPicked: path => {
-                Settings.set("video.startDir", path);
+                Settings.set("files.startDir", path);
                 root.picker = "";
                 root.message("Start directory: " + root.prettyPath(path));
             }

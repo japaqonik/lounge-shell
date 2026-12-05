@@ -45,9 +45,11 @@ Singleton {
         const a = (arg === undefined || arg === null) ? "" : String(arg);
         if (appId === "fake")
             return Config.dev.fakeApps ? ["sleep", a !== "" ? a : "30"] : null;
-        if (appId === "vlc")
-            return a !== "" ? Config.video.player.concat([a]) : null;
         const app = findApp(appId);
+        if (!app) {
+            const type = Config.fileTypeById(appId);
+            return type && a !== "" ? fileArgv(type, a) : null;
+        }
         if (!app || !app.cmd || app.cmd.length === 0)
             return null;
         let extra;
@@ -61,6 +63,26 @@ Singleton {
             extra = [];
         const uiScale = String(Number(Config.browser.uiScale) || 1);
         return app.cmd.concat(extra).map(s => String(s).replace("{uiScale}", uiScale));
+    }
+
+    // Command for opening `path` with a file type's "open" command; null when
+    // the type has no command. "{file}" is replaced, otherwise the path is appended.
+    function fileArgv(type, path) {
+        const cmd = (type && type.open) || [];
+        if (cmd.length === 0)
+            return null;
+        if (cmd.some(s => String(s).indexOf("{file}") >= 0))
+            return cmd.map(s => String(s).split("{file}").join(path));
+        return cmd.concat([path]);
+    }
+
+    // Opens a file with the program configured for its type.
+    function openFile(path) {
+        if (busy)
+            return false;
+        const type = Config.fileType(path.substring(path.lastIndexOf("/") + 1));
+        const argv = fileArgv(type, path);
+        return argv ? launch(type.id, argv) : false;
     }
 
     function launch(appId, argv) {
@@ -202,6 +224,9 @@ Singleton {
         }
         function launch(appId: string, arg: string): bool {
             return root.launchById(appId, arg);
+        }
+        function open(path: string): bool {
+            return root.openFile(path);
         }
     }
 }

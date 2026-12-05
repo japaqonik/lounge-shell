@@ -1,20 +1,22 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Qt.labs.folderlistmodel
 import qs
 
-// Console-style file browser. Lists directories and video files; in pick mode
-// only directories plus a "[ Use this folder ]" row.
+// Console-style file browser over the whole file system. Lists folders and
+// every file; files are opened with the program configured for their type
+// (Config.files.types), other files are shown dimmed and cannot be opened.
+// In pick mode only folders plus a "[ Use this folder ]" row are listed.
 //
-// Navigation uses a history stack: entering a directory pushes the current
-// one, Back pops it; with an empty stack Back leaves the browser.
+// ".." (and Back) go to the parent folder; Back at "/" leaves the browser
+// (in pick mode Back cancels right away). The selection in every visited
+// folder is remembered, so going up selects the folder you came from.
 Item {
     id: root
 
     property bool pickMode: false
     property string reloadId: "fileBrowser"
-    readonly property string startDir: Config.video.startDir
+    readonly property string startDir: Config.files.startDir
 
     readonly property alias currentDir: st.dir
     property var entries: []
@@ -23,36 +25,33 @@ Item {
     property string hint: ""
     property bool loading: true
 
+    // Last listing of st.dir: { dir, error, items: [{ t, name }], usb: [path] }.
+    property var listing: null
+    property bool listPending: false
+    property bool fallbackHome: false
+
     signal exitRequested()
     signal picked(string path)
 
     PersistentProperties {
         id: st
         reloadableId: root.reloadId
-        // Kept as JSON strings: arrays and objects do not survive a hot reload
-        // (they belong to the old QML engine), plain strings do.
+        // Plain strings: arrays and objects do not survive a hot reload
+        // (they belong to the old QML engine).
         property string dir: ""
-        property string historyJson: "[]"
         property string positionsJson: "{}"
+        onLoaded: if (dir !== "") root.requestList()
     }
 
-    function parsed(json, fallback) {
+    function positions() {
         try {
-            const v = JSON.parse(json);
-            return v === null || v === undefined ? fallback : v;
+            return JSON.parse(st.positionsJson) || {};
         } catch (e) {
-            return fallback;
+            return {};
         }
     }
-    function history() { return parsed(st.historyJson, []); }
-    function setHistory(h) { st.historyJson = JSON.stringify(h); }
-    function positions() { return parsed(st.positionsJson, {}); }
 
     // ---- helpers ---------------------------------------------------------
-    function toUrl(p) {
-        return "file://" + p.split("/").map(encodeURIComponent).join("/");
-    }
-
     function prettyPath(p) {
         const home = Config.home;
         let s = p;
@@ -63,65 +62,98 @@ Item {
         return s.split("/").filter(x => x !== "").join("  /  ") || "/";
     }
 
+    function joinPath(dir, name) {
+        return dir === "/" ? "/" + name : dir + "/" + name;
+    }
+    function parentOf(dir) {
+        const i = dir.lastIndexOf("/");
+        return i <= 0 ? "/" : dir.substring(0, i);
+    }
+    function baseName(p) {
+        return p.substring(p.lastIndexOf("/") + 1);
+    }
+
+    // Case-insensitive natural order: "e2" before "e10".
+    function naturalCompare(a, b) {
+        const re = /(\d+)|(\D+)/g;
+        const x = a.toLowerCase().match(re) || [];
+        const y = b.toLowerCase().match(re) || [];
+        for (let i = 0; i < Math.min(x.length, y.length); i++) {
+            if (x[i] === y[i])
+                continue;
+            if (/^\d/.test(x[i]) && /^\d/.test(y[i])) {
+                const d = parseInt(x[i], 10) - parseInt(y[i], 10);
+                if (d !== 0)
+                    return d;
+            }
+            return x[i] < y[i] ? -1 : 1;
+        }
+        if (x.length !== y.length)
+            return x.length - y.length;
+        return a < b ? -1 : (a > b ? 1 : 0);
+    }
+
     function selected() {
         return entries[list.currentIndex] || null;
     }
 
     // ---- navigation ------------------------------------------------------
-    // Opens the browser: keeps the previous state if there is one.
+    // Opens the browser: keeps the previous folder if there is one (and
+    // re-reads it, the contents may have changed).
     function open() {
         if (st.dir === "")
             start(startDir);
         else
-            rebuild();
+            requestList();
         list.forceLayout();
     }
 
-    // Starts fresh at `dir` (falls back to home if it does not exist).
+    // Starts at `dir`; falls back to home if it does not exist.
     function start(dir) {
-        setHistory([]);
-        hint = "";
-        existCheck.target = dir;
-        existCheck.command = ["test", "-d", dir];
-        existCheck.running = true;
+        fallbackHome = true;
+        setDir(dir);
     }
 
     function setDir(dir) {
         if (st.dir !== "" && list.currentIndex >= 0)
             remember();
         st.dir = dir;
+        hint = "";
         loading = true;
-        if (folderModel.folder.toString() === toUrl(dir) && folderModel.status === FolderListModel.Ready) {
-            rebuild();
-        } else {
-            entries = [{ kind: "up", name: "..", path: "" }];
-            folderModel.folder = toUrl(dir);
-        }
+        listing = null;
+        rebuild();
+        requestList();
     }
 
     function enter(dir) {
-        const h = history();
-        h.push(st.dir);
-        setHistory(h);
         setDir(dir);
     }
 
-    function goBack() {
-        const h = history();
-        if (h.length === 0) {
-            if (list.currentIndex >= 0)
-                remember();
+    function goUp() {
+        if (st.dir === "/") {
             exitRequested();
             return;
         }
-        const prev = h.pop();
-        setHistory(h);
-        setDir(prev);
+        if (list.currentIndex >= 0)
+            remember();
+        const parent = parentOf(st.dir);
+        const p = positions();
+        p[parent] = { name: baseName(st.dir), index: -1 };
+        st.positionsJson = JSON.stringify(p);
+        setDir(parent);
+    }
+
+    function goBack() {
+        if (pickMode) {
+            exitRequested();
+            return;
+        }
+        goUp();
     }
 
     function remember() {
         const e = entries[list.currentIndex];
-        if (!e)
+        if (!e || loading)
             return;
         const p = positions();
         p[st.dir] = { name: e.name, index: list.currentIndex };
@@ -134,7 +166,7 @@ Item {
             return;
         switch (e.kind) {
         case "up":
-            goBack();
+            goUp();
             break;
         case "pick":
             picked(st.dir);
@@ -145,42 +177,133 @@ Item {
             enter(e.path);
             break;
         case "file":
+            if (!e.openable)
+                break;
             list.currentIndex = i;
             remember();
-            AppRunner.launchById("vlc", e.path);
+            AppRunner.openFile(e.path);
             break;
         }
     }
 
+    // ---- listing ---------------------------------------------------------
+    // One `find` per folder. The first output line echoes the folder, so a
+    // late answer for a folder we already left is recognised and dropped.
+    // Folders under the mount roots (USB sticks) come as "u<TAB>path" lines.
+    readonly property string listScript:
+        'd=$1; shift; printf "=%s\\n" "$d"\n'
+        + 'if [ ! -d "$d" ]; then echo "!missing"\n'
+        + 'elif [ ! -r "$d" ] || [ ! -x "$d" ]; then echo "!denied"\n'
+        + 'else find "$d" -mindepth 1 -maxdepth 1 -printf "%Y\\t%f\\n" 2>/dev/null; fi\n'
+        + 'for m in "$@"; do [ -d "$m" ] && find "$m" -mindepth 1 -maxdepth 1 -type d -printf "u\\t%p\\n" 2>/dev/null; done\n'
+        + 'exit 0'
+
+    function requestList() {
+        if (st.dir === "")
+            return;
+        if (lister.running) {
+            listPending = true;
+            return;
+        }
+        const roots = st.dir === startDir ? (Config.files.mountRoots || []) : [];
+        lister.command = ["sh", "-c", listScript, "lounge-ls", st.dir].concat(roots);
+        lister.running = true;
+    }
+
+    function listed(text) {
+        const lines = text.split("\n");
+        const head = lines.shift() || "";
+        if (!head.startsWith("=") || head.substring(1) !== st.dir)
+            return;                        // answer for a folder we already left
+        const out = { dir: st.dir, error: "", items: [], usb: [] };
+        for (const l of lines) {
+            if (l === "")
+                continue;
+            if (l === "!missing" || l === "!denied") {
+                out.error = l.substring(1);
+                continue;
+            }
+            const tab = l.indexOf("\t");
+            if (tab < 0)
+                continue;
+            const t = l.substring(0, tab);
+            const name = l.substring(tab + 1);
+            if (t === "u")
+                out.usb.push(name);
+            else
+                out.items.push({ t: t, name: name });
+        }
+        if (out.error === "missing" && fallbackHome && st.dir !== Config.home) {
+            const missing = st.dir;
+            fallbackHome = false;
+            setDir(Config.home);
+            hint = "Start directory not found: " + missing;
+            return;
+        }
+        fallbackHome = false;
+        listing = out;
+        if (out.error === "missing")
+            hint = "Folder not found";
+        else if (out.error === "denied")
+            hint = "No permission to open this folder";
+        rebuild();
+    }
+
+    Process {
+        id: lister
+        stdout: StdioCollector {
+            onStreamFinished: root.listed(text)
+        }
+        onExited: {
+            if (root.listPending) {
+                root.listPending = false;
+                Qt.callLater(root.requestList);
+            }
+        }
+    }
+
+    Connections {
+        target: Config
+        function onFilesChanged() { root.rebuild(); }
+    }
+
     // ---- model -----------------------------------------------------------
     function rebuild() {
-        if (st.dir === "" || folderModel.status !== FolderListModel.Ready)
-            return;
-        const out = [{ kind: "up", name: "..", path: "" }];
+        const out = [];
+        if (st.dir !== "/")
+            out.push({ kind: "up", name: "..", path: parentOf(st.dir) });
         if (pickMode)
             out.push({ kind: "pick", name: "[ Use this folder ]", path: st.dir });
-        if (st.dir === startDir) {
-            for (const m of [usbA, usbB]) {
-                if (m.folder.toString() === "" || m.status !== FolderListModel.Ready)
-                    continue;
-                for (let i = 0; i < m.count; i++)
-                    out.push({ kind: "usb", name: m.get(i, "fileName"), path: m.get(i, "filePath") });
-            }
+        const ls = listing && listing.dir === st.dir ? listing : null;
+        if (!ls) {
+            entries = out;
+            return;
         }
-        let dirs = 0, files = 0;
-        for (let i = 0; i < folderModel.count; i++) {
-            const isDir = folderModel.get(i, "fileIsDir");
-            if (isDir) {
-                dirs++;
-                out.push({ kind: "dir", name: folderModel.get(i, "fileName"), path: folderModel.get(i, "filePath") });
+        const usb = ls.usb.map(p => ({ kind: "usb", name: baseName(p), path: p }));
+        usb.sort((a, b) => naturalCompare(a.name, b.name));
+        const showHidden = Config.files.showHidden === true;
+        const dirs = [], files = [];
+        for (const it of ls.items) {
+            if (!showHidden && it.name.startsWith("."))
+                continue;
+            const path = joinPath(st.dir, it.name);
+            if (it.t === "d") {
+                dirs.push({ kind: "dir", name: it.name, path: path });
             } else if (!pickMode) {
-                files++;
-                out.push({ kind: "file", name: folderModel.get(i, "fileName"), path: folderModel.get(i, "filePath") });
+                const type = Config.fileType(it.name);
+                files.push({
+                    kind: "file", name: it.name, path: path,
+                    type: type ? type.id : "",
+                    tag: type && type.tag ? String(type.tag) : "",
+                    openable: !!(type && type.open && type.open.length > 0)
+                });
             }
         }
-        dirCount = dirs;
-        fileCount = files;
-        entries = out;
+        dirs.sort((a, b) => naturalCompare(a.name, b.name));
+        files.sort((a, b) => naturalCompare(a.name, b.name));
+        dirCount = dirs.length;
+        fileCount = files.length;
+        entries = out.concat(usb, dirs, files);
         loading = false;
         restoreSelection();
     }
@@ -190,58 +313,13 @@ Item {
         let idx = -1;
         if (pos) {
             idx = entries.findIndex(e => e.kind !== "up" && e.name === pos.name);
-            if (idx < 0)
+            if (idx < 0 && pos.index >= 0)
                 idx = Math.min(pos.index, entries.length - 1);
         }
         if (idx < 0)
-            idx = entries.length > 1 ? 1 : 0;
+            idx = entries.length > 1 && entries[0].kind === "up" ? 1 : 0;
         list.currentIndex = idx;
         list.positionViewAtIndex(idx, ListView.Contain);
-    }
-
-    FolderListModel {
-        id: folderModel
-        showDirsFirst: true
-        showDotAndDotDot: false
-        showHidden: Config.video.showHidden === true
-        showFiles: !root.pickMode
-        sortField: FolderListModel.Name
-        sortCaseSensitive: false
-        caseSensitive: false
-        nameFilters: root.pickMode ? [] : (Config.video.extensions || []).map(e => "*." + e)
-        onStatusChanged: if (status === FolderListModel.Ready) Qt.callLater(root.rebuild)
-        onCountChanged: Qt.callLater(root.rebuild)
-    }
-
-    FolderListModel {
-        id: usbA
-        folder: (Config.video.mountRoots || [])[0] ? root.toUrl(Config.video.mountRoots[0]) : ""
-        showFiles: false
-        showHidden: false
-        sortCaseSensitive: false
-        onCountChanged: Qt.callLater(root.rebuild)
-    }
-
-    FolderListModel {
-        id: usbB
-        folder: (Config.video.mountRoots || [])[1] ? root.toUrl(Config.video.mountRoots[1]) : ""
-        showFiles: false
-        showHidden: false
-        sortCaseSensitive: false
-        onCountChanged: Qt.callLater(root.rebuild)
-    }
-
-    Process {
-        id: existCheck
-        property string target: ""
-        onExited: code => {
-            if (code === 0) {
-                root.setDir(target);
-            } else {
-                root.hint = "Start directory not found: " + target;
-                root.setDir(Config.home);
-            }
-        }
     }
 
     // ---- input -----------------------------------------------------------
@@ -278,11 +356,14 @@ Item {
         const e = selected();
         return {
             dir: st.dir,
-            depth: history().length,
             index: list.currentIndex,
             selected: e ? e.name : "",
             kind: e ? e.kind : "",
+            type: e && e.type ? e.type : "",
+            openable: !!(e && e.openable),
             count: entries.length,
+            names: entries.map(x => x.name),
+            hint: hint,
             loading: loading
         };
     }
@@ -353,7 +434,11 @@ Item {
                 width: ListView.view.width
                 height: Theme.rowHeight
 
-                readonly property string tag: ({ up: "   ", dir: "[D]", file: "[V]", usb: "[U]", pick: "[*]" })[modelData.kind] || "   "
+                readonly property bool dim: modelData.kind === "up"
+                                            || (modelData.kind === "file" && !modelData.openable)
+                readonly property string tag: modelData.kind === "file"
+                                              ? (modelData.tag ? "[" + modelData.tag + "]" : "   ")
+                                              : (({ up: " \u2191 ", dir: "[D]", usb: "[U]", pick: "[*]" })[modelData.kind] || "   ")
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
@@ -363,8 +448,8 @@ Item {
                     anchors.rightMargin: Theme.spacing
                     text: row.tag + "  " + row.modelData.name + (row.modelData.kind === "dir" || row.modelData.kind === "usb" ? "/" : "")
                     elide: Text.ElideMiddle
-                    color: row.modelData.kind === "file" ? Theme.text
-                         : row.modelData.kind === "pick" ? Theme.accent : Theme.textDim
+                    color: row.modelData.kind === "pick" ? Theme.accent
+                         : row.dim ? Theme.textDim : Theme.text
                     font.family: Theme.monoFamily
                     font.pixelSize: Theme.fontNormal
                     font.bold: row.ListView.isCurrentItem
@@ -374,16 +459,22 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.NoButton   // hover only; clicks are mapped in shell.qml
-                    onEntered: list.currentIndex = row.index
+                    id: hoverArea
+                    // Only real pointer movement selects (see Pointer.qml).
+                    onPositionChanged: mouse => {
+                        if (Pointer.moved(hoverArea, mouse.x, mouse.y)) {
+                            list.currentIndex = row.index;
+                        }
+                    }
                 }
             }
         }
 
         Text {
             anchors.centerIn: parent
-            visible: !root.loading && !root.pickMode && root.dirCount === 0 && root.fileCount === 0
+            visible: !root.loading && root.hint === "" && root.dirCount === 0 && root.fileCount === 0
                      && !root.entries.some(e => e.kind === "usb")
-            text: "No video files here"
+            text: root.pickMode ? "No folders here" : "Empty folder"
             color: Theme.textDim
             font.family: Theme.fontFamily
             font.pixelSize: Theme.fontLarge
@@ -398,7 +489,14 @@ Item {
         anchors.leftMargin: Theme.margin
         anchors.rightMargin: Theme.margin
         anchors.bottomMargin: Theme.unit
-        text: { const e = root.entries[list.currentIndex]; return e && e.kind !== "up" ? e.name : " "; }
+        text: {
+            const e = root.entries[list.currentIndex];
+            if (!e || e.kind === "up")
+                return " ";
+            if (e.kind === "file" && !e.openable)
+                return e.name + "   \u2014   no program set for this file type";
+            return e.name;
+        }
         color: Theme.text
         wrapMode: Text.WrapAnywhere
         maximumLineCount: 2
@@ -415,8 +513,8 @@ Item {
         anchors.margins: Theme.margin
         anchors.topMargin: 0
         text: (root.pickMode
-               ? root.dirCount + " folders   ·   Enter: open   ·   [ Use this folder ]: choose   ·   Back: up"
-               : root.dirCount + " folders, " + root.fileCount + " videos   ·   Enter: open/play   ·   Back: up   ·   Home: menu")
+               ? root.dirCount + " folders   ·   Enter: open   ·   [ Use this folder ]: choose   ·   Back: cancel"
+               : root.dirCount + " folders, " + root.fileCount + " files   ·   Enter: open   ·   Back: up   ·   Home: menu")
         color: Theme.textDim
         font.family: Theme.fontFamily
         font.pixelSize: Theme.fontSmall

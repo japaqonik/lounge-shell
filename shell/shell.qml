@@ -160,9 +160,9 @@ ShellRoot {
                         font.pixelSize: Theme.fontLarge
 
                         function appLabel(id) {
-                            if (id === "vlc") return "video player";
                             const app = AppRunner.findApp(id);
-                            return app ? app.label : id;
+                            const type = app ? null : Config.fileTypeById(id);
+                            return app ? app.label : type ? (type.label || id).toLowerCase() : id;
                         }
                     }
                     Text {
@@ -246,10 +246,10 @@ ShellRoot {
         }
     }
 
-    // Development-only remote control (LOUNGE_DEV=1): scripted UI tests.
+    // Scripted remote control: UI tests, and screenshots of the Pi from the
+    // laptop (same-user IPC socket only).
     IpcHandler {
         target: "dev"
-        enabled: Config.devMode
 
         function action(name: string): string {
             return root.dispatch(name) ? "ok" : "ignored";
@@ -275,6 +275,14 @@ ShellRoot {
                 files: files.stateInfo(),
                 settings: settings.stateInfo()
             });
+        }
+        // Opens the file browser at `path` (scripted tours start from a known folder).
+        function browse(path: string): string {
+            if (AppRunner.busy)
+                return "busy";
+            root.showView("files");
+            files.setDir(path);
+            return "ok";
         }
         function shot(path: string): bool {
             return root.grabToImage(result => result.saveToFile(path));

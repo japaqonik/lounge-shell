@@ -15,7 +15,7 @@ Singleton {
     readonly property var merged: build(Settings.data)
 
     readonly property var apps: merged.apps
-    readonly property var video: merged.video
+    readonly property var files: merged.files
     readonly property var browser: merged.browser
     readonly property var keys: merged.keys
     readonly property var input: merged.input
@@ -28,7 +28,7 @@ Singleton {
     function defaults() {
         return {
             apps: Defaults.apps,
-            video: Defaults.video,
+            files: Defaults.files,
             browser: Defaults.browser,
             keys: Defaults.keys,
             input: Defaults.input,
@@ -38,6 +38,27 @@ Singleton {
             power: Defaults.power,
             dev: Defaults.dev
         };
+    }
+
+    // File type entry for a file name (by extension), or null.
+    function fileType(name) {
+        const dot = String(name).lastIndexOf(".");
+        if (dot <= 0)
+            return null;
+        const ext = name.substring(dot + 1).toLowerCase();
+        const types = (files && files.types) || [];
+        for (const t of types)
+            if ((t.extensions || []).some(e => String(e).toLowerCase() === ext))
+                return t;
+        return null;
+    }
+
+    function fileTypeById(id) {
+        const types = (files && files.types) || [];
+        for (const t of types)
+            if (t.id === id)
+                return t;
+        return null;
     }
 
     function isObject(v) {

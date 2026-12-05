@@ -71,32 +71,40 @@ assert_eq "tiles:files" "$(q '.menu.zone + ":" + .menu.selected')" "state unchan
 
 # ---------------------------------------------------------------------------
 section "file browser"
+names() { q '.files.names | join("|")'; }
+# Moves the selection to the entry named $1.
+down_to() {
+    local i c
+    i=$(q ".files.names | index(\"$1\")")
+    c=$(q .files.index)
+    while [ "$c" -lt "$i" ]; do act down; c=$((c + 1)); done
+    while [ "$c" -gt "$i" ]; do act up; c=$((c - 1)); done
+}
 act accept
 assert_eq "files" "$(q .view)" "Enter on Files opens the browser"
 wait_for 5 files_ready "$V"
 assert_eq "$V" "$(q .files.dir)" "starts in the start directory"
-# Rows: .., [U] USB Stick, Empty, Movies, Series, intro.webm
-assert_eq "6" "$(q .files.count)" "lists .., USB, 3 dirs, 1 video (no txt, no hidden)"
+assert_eq "..|USB Stick|Empty|Movies|Series|cover.jpg|intro.webm|notes.txt" "$(names)" \
+    "lists .., USB, folders, then every file (no hidden)"
 assert_eq "USB Stick:usb" "$(q '.files.selected + ":" + .files.kind')" "first row after .. is the USB mount"
 shot 04-files-root
 act down down
 assert_eq "Movies" "$(q .files.selected)" "dirs sorted case-insensitively"
 act accept
 wait_for 5 files_ready "$V/Movies"
-assert_eq "4" "$(q .files.count)" "Movies: .. + 3 videos (case-insensitive extensions)"
-assert_eq "alpha.mkv" "$(q .files.selected)" "first entry selected"
-act down
-assert_eq "Beta.MP4" "$(q .files.selected)" "case-insensitive sort"
-act down
+assert_eq "..|alpha.mkv|Beta.MP4|zażółć gęślą.mkv" "$(names)" "Movies: case-insensitive sort and extensions"
+assert_eq "alpha.mkv:video:true" "$(q '.files.selected + ":" + .files.type + ":" + (.files.openable|tostring)')" \
+    "first entry selected, a video that can be opened"
+act down down
 assert_eq "zażółć gęślą.mkv" "$(q .files.selected)" "unicode name"
 shot 05-files-movies
 
 # Launch the (fake) player and come back to the same selection.
 act accept
-assert_eq "running:vlc" "$($QS_CMD ipc call app status)" "Enter on a video starts the player"
+assert_eq "running:video" "$($QS_CMD ipc call app status)" "Enter on a video starts its program"
 shot 06-running
 act down accept
-assert_eq "running:vlc" "$($QS_CMD ipc call app status)" "keys are ignored while the app runs"
+assert_eq "running:video" "$($QS_CMD ipc call app status)" "keys are ignored while the app runs"
 wait_for 6 is_idle
 assert_eq "idle" "$($QS_CMD ipc call app status)" "player finished"
 assert_eq "files" "$(q .view)" "back in the file browser"
@@ -108,7 +116,7 @@ sleep 0.4
 # Home while playing: stops the app, keeps the view.
 LOUNGE_FAKE_PLAY=30 act accept
 act accept
-assert_eq "running:vlc" "$($QS_CMD ipc call app status)" "second playback started"
+assert_eq "running:video" "$($QS_CMD ipc call app status)" "second playback started"
 $QS_CMD ipc call app home >/dev/null
 wait_for 5 is_idle
 assert_eq "idle" "$($QS_CMD ipc call app status)" "Home stops the player"
@@ -117,30 +125,66 @@ assert_eq "files:zażółć gęślą.mkv" "$(q '.view + ":" + .files.selected')"
 act back
 wait_for 5 files_ready "$V"
 assert_eq "Movies" "$(q .files.selected)" "Back → parent with Movies selected"
-act down accept
+
+# Files without a program are listed but not opened.
+act down down
+assert_eq "cover.jpg:image:false" "$(q '.files.selected + ":" + .files.type + ":" + (.files.openable|tostring)')" \
+    "image type without a program: not openable"
+act accept
+assert_eq "idle:files" "$($QS_CMD ipc call app status):$(q .view)" "Enter on it does nothing"
+act down down
+assert_eq "notes.txt::false" "$(q '.files.selected + ":" + .files.type + ":" + (.files.openable|tostring)')" \
+    "unknown type: not openable"
+act accept
+assert_eq "idle" "$($QS_CMD ipc call app status)" "Enter on an unknown file does nothing"
+shot 07-files-other-types
+
+down_to Series
+act accept
 wait_for 5 files_ready "$V/Series"
 act accept
 wait_for 5 files_ready "$V/Series/Season 1"
-assert_eq "2" "$(q .files.depth)" "two levels deep"
-act back back
-wait_for 5 files_ready "$V"
-assert_eq "Series" "$(q .files.selected)" "back at the start dir, Series remembered"
-act up up up accept
-wait_for 5 files_ready "$LOUNGE_TEST_TMP/media/USB Stick"
-assert_eq "clips" "$(q .files.selected)" "USB mount opens"
+assert_eq "..|e01.mkv|e02.mkv|e2.mkv|e10.mkv" "$(names)" "natural sort (e2 before e10)"
+act up accept
+wait_for 5 files_ready "$V/Series"
+assert_eq "Season 1" "$(q .files.selected)" ".. goes to the parent, folder we came from selected"
 act back
 wait_for 5 files_ready "$V"
-act up up up
-assert_eq "..:up" "$(q '.files.selected + ":" + .files.kind')" "first row is .."
+assert_eq "Series" "$(q .files.selected)" "back at the start dir, Series remembered"
+
+down_to Empty
 act accept
-assert_eq "menu" "$(q .view)" ".. in the start directory returns to the menu"
-act accept
-wait_for 5 files_ready "$V"
-assert_eq "..:files" "$(q '.files.selected + ":" + .view')" "reopening Files keeps the state"
-act down down accept
 wait_for 5 files_ready "$V/Empty"
-shot 07-files-empty
 assert_eq "1" "$(q .files.count)" "empty dir shows only .."
+shot 07-files-empty
+
+# Above the start directory: the whole file system.
+act back back
+wait_for 5 files_ready "$LOUNGE_TEST_TMP"
+assert_eq "videos" "$(q .files.selected)" "Back above the start dir goes to its parent"
+down_to media
+act accept
+wait_for 5 files_ready "$LOUNGE_TEST_TMP/media"
+act accept
+wait_for 5 files_ready "$LOUNGE_TEST_TMP/media/USB Stick"
+assert_eq "clips" "$(q .files.selected)" "USB mount opens"
+if [ -d /root ] && ! [ -r /root ]; then
+    for ((k = 0; k < 20; k++)); do [ "$(q .files.dir)" = "/" ] && break; act back; sleep 0.2; done
+    wait_for 5 files_ready "/"
+    down_to root
+    act accept
+    wait_for 5 files_ready "/root"
+    assert_match "No permission" "$(q .files.hint)" "unreadable folder shows a hint"
+fi
+for ((k = 0; k < 20; k++)); do [ "$(q .files.dir)" = "/" ] && break; act back; sleep 0.2; done
+assert_eq "/" "$(q .files.dir)" "Back walks up to /"
+shot 08-files-fsroot
+assert_eq "false" "$(q '.files.names | index("..") != null')" "no .. row at /"
+act back
+assert_eq "menu" "$(q .view)" "Back at / returns to the menu"
+act accept
+wait_for 5 files_ready "/"
+assert_eq "files:/" "$(q '.view + ":" + .files.dir')" "reopening Files keeps the folder"
 $QS_CMD ipc call app home >/dev/null
 sleep 0.2
 assert_eq "menu" "$(q .view)" "Home (no app) returns to the menu from the browser"
@@ -149,18 +193,18 @@ assert_eq "menu" "$(q .view)" "Home (no app) returns to the menu from the browse
 section "settings"
 act up left accept
 assert_eq "settings" "$(q .view)" "Settings opens"
-shot 08-settings
+shot 09-settings
 act down down down down accept
 assert_eq "accent" "$(q .settings.picker)" "accent picker opens"
 act down accept
 sleep 0.5
 assert_eq "#4dd0a1" "$(q .accent)" "accent changes live"
 assert_eq "#4dd0a1" "$(jq -r .theme.accent "$LOUNGE_SETTINGS")" "accent saved to settings.json"
-assert_eq "$V" "$(jq -r .video.startDir "$LOUNGE_SETTINGS")" "other settings preserved"
+assert_eq "$V" "$(jq -r .files.startDir "$LOUNGE_SETTINGS")" "other settings preserved"
 act down accept down accept
 sleep 0.5
 assert_eq "1.2" "$(q .fontScale)" "font size Large applies"
-shot 09-settings-large
+shot 10-settings-large
 act accept up accept
 sleep 0.3
 
@@ -176,7 +220,7 @@ assert_eq "scale" "$(q .settings.picker)" "scale picker"
 act up accept
 sleep 0.5
 assert_eq "true" "$(q .settings.confirm)" "confirmation dialog shown"
-shot 10-confirm
+shot 11-confirm
 sleep 3.5
 assert_eq "false" "$(q .settings.confirm)" "dialog closes after the countdown"
 assert_eq "null" "$(jq -r .display.scale "$LOUNGE_SETTINGS")" "timeout reverts (nothing saved)"
@@ -193,20 +237,20 @@ sleep 0.5
 assert_eq "startDir" "$(q .settings.picker)" "directory picker opens"
 wait_for 5 bash -c "[ \"\$($QS_CMD ipc call dev state | jq -r .settings.dirPicker.loading)\" = false ]"
 assert_eq "[ Use this folder ]" "$(q .settings.dirPicker.selected)" "pick row selected"
-shot 11-pick
+shot 12-pick
 act down down down accept
 sleep 0.5
 assert_eq "Movies" "$(q .settings.dirPicker.dir | xargs basename)" "entered Movies in pick mode"
 assert_eq "[ Use this folder ]" "$(q .settings.dirPicker.selected)" "pick row selected in Movies"
 act accept
 sleep 0.4
-assert_eq "$V/Movies" "$(jq -r .video.startDir "$LOUNGE_SETTINGS")" "start dir saved"
+assert_eq "$V/Movies" "$(jq -r .files.startDir "$LOUNGE_SETTINGS")" "start dir saved"
 assert_eq "" "$(q .settings.picker)" "picker closed"
 
 act down down down down accept
 assert_eq "about" "$(q .settings.picker)" "About opens"
 sleep 0.5
-shot 12-about
+shot 13-about
 act back back
 assert_eq "menu" "$(q .view)" "Back leaves settings"
 

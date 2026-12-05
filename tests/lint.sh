@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT" || exit 1
 
 mapfile -t SCRIPTS < <(
-    { ls deploy/pi/bin/* deploy/scripts/*.sh deploy/pi/build-quickshell.sh tests/*.sh; } 2>/dev/null
+    { ls deploy/pi/bin/* deploy/scripts/*.sh deploy/pi/build-quickshell.sh tests/*.sh tests/tours/*.sh; } 2>/dev/null
 )
 
 section "bash -n"
