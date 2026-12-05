@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs
+import qs.components
 
 // Console-style file browser over the whole file system. Lists folders and
 // every file; files are opened with the program configured for their type
@@ -294,7 +295,7 @@ Item {
                 files.push({
                     kind: "file", name: it.name, path: path,
                     type: type ? type.id : "",
-                    tag: type && type.tag ? String(type.tag) : "",
+                    icon: type && type.icon ? String(type.icon) : "file",
                     openable: !!(type && type.open && type.open.length > 0)
                 });
             }
@@ -436,17 +437,26 @@ Item {
 
                 readonly property bool dim: modelData.kind === "up"
                                             || (modelData.kind === "file" && !modelData.openable)
-                readonly property string tag: modelData.kind === "file"
-                                              ? (modelData.tag ? "[" + modelData.tag + "]" : "   ")
-                                              : (({ up: " \u2191 ", dir: "[D]", usb: "[U]", pick: "[*]" })[modelData.kind] || "   ")
+                readonly property string iconName: modelData.kind === "file" ? modelData.icon
+                    : (({ up: "up", dir: "folder", usb: "usb", pick: "check" })[modelData.kind] || "file")
+
+                Icon {
+                    id: rowIcon
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.leftMargin: Theme.spacing
+                    size: Math.round(Theme.fontNormal * 1.15)
+                    name: row.iconName
+                    opacity: row.dim ? 0.45 : (row.ListView.isCurrentItem ? 1 : 0.85)
+                }
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.left: parent.left
+                    anchors.left: rowIcon.right
                     anchors.right: parent.right
-                    anchors.leftMargin: Theme.spacing
+                    anchors.leftMargin: Math.round(Theme.fontNormal * 0.6)
                     anchors.rightMargin: Theme.spacing
-                    text: row.tag + "  " + row.modelData.name + (row.modelData.kind === "dir" || row.modelData.kind === "usb" ? "/" : "")
+                    text: row.modelData.name
                     elide: Text.ElideMiddle
                     color: row.modelData.kind === "pick" ? Theme.accent
                          : row.dim ? Theme.textDim : Theme.text

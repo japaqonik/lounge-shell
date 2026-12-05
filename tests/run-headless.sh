@@ -44,9 +44,9 @@ cat >"$LOUNGE_SETTINGS" <<EOF
     "startDir": "$V",
     "mountRoots": ["$TMP/media"],
     "types": [
-      { "id": "video", "label": "Video", "tag": "V", "extensions": ["mkv", "mp4", "webm", "avi"],
+      { "id": "video", "label": "Video", "icon": "film", "extensions": ["mkv", "mp4", "webm", "avi"],
         "open": ["sh", "-c", "sleep \${LOUNGE_FAKE_PLAY:-2}", "fake-player"] },
-      { "id": "image", "label": "Image", "tag": "I", "extensions": ["jpg"] }
+      { "id": "image", "label": "Image", "icon": "image", "extensions": ["jpg"] }
     ]
   },
   "display": { "confirmSeconds": 3 },

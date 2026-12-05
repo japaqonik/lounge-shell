@@ -397,10 +397,11 @@ previous listing, so an empty `~/Videos` showed unrelated folders.
 contain the file's extension (case-insensitive) wins:
 
 ```js
-{ id: "video", label: "Video", tag: "V", extensions: ["mkv", ...], open: ["vlc", ...] }
+{ id: "video", label: "Video", icon: "film", extensions: ["mkv", ...], open: ["vlc", ...] }
 ```
 
-- `tag` is shown as `[V]` in front of the name.
+- `icon` is the small icon in front of the name (`file`, `film`, `music`,
+  `image`, …; default `file`).
 - `open` is the command. `{file}` in any argument is replaced with the path;
   without `{file}` the path is appended. An empty or missing `open` means the
   type is shown but cannot be opened.
@@ -419,10 +420,10 @@ contain the file's extension (case-insensitive) wins:
 - First row is `↑ ..` (parent folder), except in `/`.
 - In the start directory, rows for removable media follow `..`: every
   sub-directory of the mount roots (`/media/<user>`, `/run/media/<user>`) is
-  shown as `[U] <name>`.
+  shown with a USB drive icon.
 - Then folders (`[D]`), then **every** file, each group in case-insensitive
   natural order (`e2` before `e10`). Files of a type with a program are shown
-  normally with the type tag; other files are dimmed, and the line under the
+  normally with the type icon; other files are dimmed, and the line under the
   list says "no program set for this file type". Hidden entries are hidden
   unless `files.showHidden`.
 - `..` and `back` go to the parent folder; the folder we came from is
@@ -454,7 +455,8 @@ row after `..` is `[ Use this folder ]`. Accepting it emits `picked(path)`.
 
 ### 6.5 Layout
 
-Monospace font, one entry per row, text icons (`[D]`, `[U]`, type tags),
+Monospace font, one entry per row, a small SVG icon in front of each name
+(up arrow, folder, USB drive, check mark for the pick row, the file type icon),
 row height ≥ 1.6 × font size, strong highlight of the selected row (accent
 border + tinted background), smooth scrolling that keeps the selection away from
 the edges (`highlightRangeMode: ApplyRange`).
@@ -587,7 +589,7 @@ var apps = [
 ];
 var files   = { startDir: "~/Videos", showHidden: false,
                 mountRoots: ["/media/$USER", "/run/media/$USER"],
-                types: [ { id: "video", label: "Video", tag: "V", extensions: [...], open: ["vlc", ...] },
+                types: [ { id: "video", label: "Video", icon: "film", extensions: [...], open: ["vlc", ...] },
                          { id: "audio", ... }, { id: "image", ... } ] };  // see §6.2
 var browser = { uiScale: 2, startUrl: "", startPages: [ {label, url}, ... ] };  // "" = no start page: Chromium's own "On startup" setting (e.g. restore tabs) decides
 var keys    = { up: ["Up"], down: ["Down"], left: ["Left"], right: ["Right"],

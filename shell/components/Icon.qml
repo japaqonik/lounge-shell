@@ -7,7 +7,8 @@ Image {
     property string name: "app"
     property real size: 48
 
-    readonly property var known: ["globe", "folder", "settings", "power", "play", "youtube", "app"]
+    readonly property var known: ["globe", "folder", "settings", "power", "play", "youtube", "app",
+                                    "file", "film", "music", "image", "usb", "up", "check"]
 
     width: size
     height: size

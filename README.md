@@ -155,22 +155,23 @@ change any QML.
 
 The file browser lists every file. A file opens only if its extension belongs
 to a type in `files.types` that has an `open` command. Other files are dimmed
-and Enter does nothing. The defaults are video (`[V]`), music (`[A]`) and
-images (`[I]`), all opened with VLC. `{file}` in the command is replaced with
+and Enter does nothing. The defaults are video, music and images, each with
+its own icon, all opened with VLC. `{file}` in the command is replaced with
 the path. Without `{file}`, the path is appended. In `settings.json` the list
 replaces the defaults, so copy the defaults you want to keep:
 
 ```json
 { "files": { "types": [
-  { "id": "video", "label": "Video", "tag": "V", "extensions": ["mkv", "mp4"],
+  { "id": "video", "label": "Video", "icon": "film", "extensions": ["mkv", "mp4"],
     "open": ["vlc", "--fullscreen", "--play-and-exit"] },
-  { "id": "image", "label": "Image", "tag": "I", "extensions": ["jpg", "png"],
+  { "id": "image", "label": "Image", "icon": "image", "extensions": ["jpg", "png"],
     "open": ["imv", "-f", "{file}"] },
-  { "id": "text", "label": "Text", "tag": "T", "extensions": ["txt"] }
+  { "id": "text", "label": "Text", "icon": "file", "extensions": ["txt"] }
 ] } }
 ```
 
-The last entry has no `open`, so text files get a tag but do not open.
+The last entry has no `open`, so text files are listed but do not open. Icons: `file`, `film`,
+`music`, `image`, or any name from `shell/assets/icons/`.
 
 ## Troubleshooting
 
