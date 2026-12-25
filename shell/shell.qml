@@ -237,6 +237,49 @@ ShellRoot {
         }
     }
 
+    // Display mode and scale are applied once per session (labwc autostart).
+    // A TV that is switched off disappears as an output; when it comes back,
+    // labwc enables it with its preferred mode (e.g. 4K@60, which the TV may
+    // not show through the cable) and scale 1. Re-apply settings.json then.
+    QtObject {
+        id: outputWatch
+        property var known: []
+
+        function names() {
+            // Qt's placeholder screen (no outputs at all) has no name.
+            return Quickshell.screens.map(s => s.name).filter(n => n !== "");
+        }
+        function check() {
+            const now = names();
+            const added = now.filter(n => known.indexOf(n) < 0);
+            known = now;
+            if (added.length > 0) {
+                console.info("lounge: output " + added.join(", ") + " appeared: re-applying display settings");
+                reapplyTimer.restart();
+            }
+        }
+        Component.onCompleted: known = names()
+    }
+
+    Connections {
+        target: Quickshell
+        function onScreensChanged() { outputWatch.check(); }
+    }
+
+    Timer {
+        id: reapplyTimer
+        interval: 1500           // let labwc finish configuring the new output
+        onTriggered: reapplyProc.running = true
+    }
+
+    Process {
+        id: reapplyProc
+        command: ["lounge-apply-display"]
+        stderr: StdioCollector {
+            onStreamFinished: if (text.trim() !== "") console.warn("lounge: re-apply display: " + text.trim())
+        }
+    }
+
     // No "Quickshell reloaded" popup on the TV.
     Connections {
         target: Quickshell

@@ -296,6 +296,15 @@ is alive (`kill -0`) and cleans up a stale PID file.
   text output.
 - Exits 2 when `wlr-randr` or a Wayland output is unavailable (local mode).
 
+**Output hotplug.** A TV that is switched off disappears as an output (Qt
+logs "There are no outputs - creating placeholder screen"). When it comes back,
+labwc enables it with its preferred mode (4K@60 on the LG, which shows "no
+signal" through the current cable) and scale 1. `shell.qml` watches
+`Quickshell.screens`; when a named output appears it runs
+`lounge-apply-display` (settings.json values) after 1.5 s. Verified on the Pi
+by `wlr-randr --off` / `--on --preferred --scale 1`: 4K@60 ×1 → 4K@30 ×2.
+This also covers booting with the TV off.
+
 **`lounge-wifi`** — NetworkManager front end with JSON output: `status`
 (`{available, radio, device, ssid, signal, ip}`), `list` (rescans if the last
 scan is old; one entry per SSID: `{ssid, signal, secure, inUse, saved}`),
