@@ -7,6 +7,8 @@ set -euo pipefail
 PACKAGES=(
     # session and apps
     labwc wlr-randr vlc chromium grim jq rsync libinput-tools foot qt6ct
+    # audio: PipeWire owns the HDMI card (it allows one client only) and mixes
+    pipewire pipewire-pulse wireplumber pipewire-alsa
     # fonts: Lite ships none; "sans-serif"/"monospace" resolve to DejaVu
     fontconfig fonts-dejavu-core
     # Quickshell build (only the features enabled in build-quickshell.sh)

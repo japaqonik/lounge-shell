@@ -14,7 +14,12 @@ Item {
 
     readonly property var apps: Config.apps || []
     readonly property bool grid: Config.ui.layout === "grid"
-    readonly property int columns: grid ? Math.max(1, Math.min(Config.ui.gridColumns || 4, apps.length)) : Math.max(1, apps.length)
+    // Tiles that fit side by side (a selected tile grows by 6 %); more tiles
+    // wrap into further rows, also in "row" layout.
+    readonly property int fit: Math.max(1, Math.floor((width - 2 * Theme.margin + Theme.spacing * 2)
+                                                      / (Theme.tileWidth * 1.06 + Theme.spacing * 2)))
+    readonly property int columns: Math.min(fit, grid ? Math.max(1, Math.min(Config.ui.gridColumns || 4, apps.length))
+                                                      : Math.max(1, apps.length))
     readonly property var corner: [
         { id: "settings", icon: "settings", label: "Settings" },
         { id: "power", icon: "power", label: "Power" }
@@ -94,7 +99,8 @@ Item {
             zone: zone,
             index: zone === "tiles" ? tileIndex : cornerIndex,
             selected: zone === "tiles" ? (apps[tileIndex] ? apps[tileIndex].id : "") : corner[cornerIndex].id,
-            labels: apps.map(a => a.label || a.id)
+            labels: apps.map(a => a.label || a.id),
+            columns: columns
         };
     }
 
@@ -159,6 +165,7 @@ Item {
                 required property int index
                 label: modelData.label || modelData.id
                 iconName: modelData.icon || "app"
+                iconPath: modelData.iconPath || ""
                 selected: root.zone === "tiles" && root.tileIndex === index
                 onHovered: { root.zone = "tiles"; root.tileIndex = index; }
             }

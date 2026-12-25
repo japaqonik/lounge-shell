@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake pw-dump for tests: prints $FAKE_PW/dump.json.
+cat "${FAKE_PW:?}/dump.json"

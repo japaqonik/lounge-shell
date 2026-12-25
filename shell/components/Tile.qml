@@ -7,6 +7,7 @@ Rectangle {
 
     property string label: ""
     property string iconName: "app"
+    property string iconPath: ""         // app icon file (PNG/SVG) instead of iconName
     property bool selected: false
 
     signal hovered()
@@ -27,8 +28,25 @@ Rectangle {
 
         Icon {
             anchors.horizontalCenter: parent.horizontalCenter
+            visible: root.iconPath === "" || appIcon.status === Image.Error
             name: root.iconName
             size: Theme.tileIcon
+            opacity: root.selected ? 1.0 : 0.85
+        }
+
+        // Colored icon of an installed application (Settings → Tiles).
+        Image {
+            id: appIcon
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: root.iconPath !== "" && status !== Image.Error
+            source: root.iconPath !== "" ? "file://" + root.iconPath : ""
+            width: Theme.tileIcon
+            height: Theme.tileIcon
+            sourceSize.width: Theme.tileIcon * 2
+            sourceSize.height: Theme.tileIcon * 2
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+            asynchronous: true
             opacity: root.selected ? 1.0 : 0.85
         }
 

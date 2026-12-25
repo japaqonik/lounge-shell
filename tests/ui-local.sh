@@ -208,7 +208,7 @@ shot 10-wifi
 act down down down accept
 assert_eq "password" "$(wifi dialog)" "new secured network asks for the password"
 assert_eq "ok" "$($QS_CMD ipc call dev type wrong)" "typing into the password field"
-shot 11-wifi-password
+shot 10-wifi-password
 act accept
 wait_for 5 bash -c "$QS_CMD ipc call dev state | jq -r .settings.wifi.lastResult | grep -q ^error"
 assert_match "Secrets were required" "$(wifi lastResult)" "wrong password: error"
@@ -241,6 +241,24 @@ wait_for 5 bash -c "[ \"\$($QS_CMD ipc call dev state | jq -r .settings.wifi.sta
 assert_eq "true" "$(wifi status.radio)" "Wi-Fi back on"
 act back
 assert_eq ":wifi" "$(q '.settings.picker + ":" + .settings.selected')" "Back closes the panel"
+
+# Sound (fake PipeWire, see run-headless.sh).
+act down
+assert_eq "sound" "$(q .settings.selected)" "Sound row under Wi-Fi"
+act accept
+wait_for 5 bash -c "$QS_CMD ipc call dev state | jq -r '.settings.pickerLabels | join(\"|\")' | grep -q 'HDMI 2'"
+assert_eq "♪  Play test sound|✓  HDMI 1 (LG TV)|     HDMI 2" "$(q '.settings.pickerLabels | join("|")')" \
+    "test sound, then outputs with the default checked"
+shot 11-sound
+act accept
+wait_for 5 test -s "$FAKE_PW/played"
+assert_match "Front_Center.wav" "$(cat "$FAKE_PW/played")" "Play test sound plays it"
+act accept
+wait_for 5 bash -c "$QS_CMD ipc call dev state | jq -r '.settings.pickerLabels[2]' | grep -q 'HDMI 2'"
+act down down accept
+sleep 0.5
+assert_eq "hdmi1" "$(jq -r '.[0].metadata[0].value.name' "$FAKE_PW/dump.json")" "choosing an output makes it the default"
+wait_for 5 bash -c "[ \"\$($QS_CMD ipc call dev state | jq -r '.settings.index')\" = 1 ]"
 
 act down down down down down accept
 assert_eq "accent" "$(q .settings.picker)" "accent picker opens"
@@ -295,7 +313,7 @@ sleep 0.4
 assert_eq "$V/Movies" "$(jq -r .files.startDir "$LOUNGE_SETTINGS")" "start dir saved"
 assert_eq "" "$(q .settings.picker)" "picker closed"
 
-act down down down down down accept
+act down down down down down down accept
 assert_eq "about" "$(q .settings.picker)" "About opens"
 sleep 0.5
 shot 15-about
@@ -308,8 +326,46 @@ $QS_CMD ipc call app home >/dev/null
 wait_for 5 is_idle
 assert_eq "settings" "$(q .view)" "Home closes it, back in Settings"
 sleep 0.4
+
+# Tiles from installed applications (fixture .desktop files).
+labels() { q '.settings.pickerLabels | join("|")'; }
+act up accept
+assert_eq "tiles" "$(q .settings.picker)" "Tiles picker opens"
+wait_for 5 bash -c "$QS_CMD ipc call dev state | jq -r '.settings.pickerLabels | join(\"|\")' | grep -q Sleeper"
+assert_eq "+  Jellyfin|+  Sleeper" "$(labels)" "installed apps listed, web apps first"
+shot 16-tiles
+act down accept
+sleep 0.5
+assert_eq "Sleeper" "$(jq -r '.tiles[0].label' "$LOUNGE_SETTINGS")" "tile saved to settings.json"
+assert_eq '["sleep","30"]' "$(jq -c '.tiles[0].cmd' "$LOUNGE_SETTINGS")" "with the command from Exec"
+act accept
+assert_match "^✕  Remove Sleeper\|\+  Jellyfin$" "$(labels)" "added tile offered for removal, not for adding"
+act back back
+assert_eq "menu" "$(q .view)" "back on the menu"
+assert_match "Sleeper" "$(q '.menu.labels | join("|")')" "new tile on the main menu"
+# Select the tile by its position (tiles wrap into rows in a narrow window).
+act down
+cols=$(q .menu.columns); t=$(q '.menu.labels | index("Sleeper")')
+while [ "$(q .menu.index)" -ge "$cols" ]; do act up; done
+while [ "$(( $(q .menu.index) % cols ))" -gt 0 ]; do act left; done
+for ((k = 0; k < t / cols; k++)); do act down; done
+for ((k = 0; k < t % cols; k++)); do act right; done
+assert_eq "tile:sleeper" "$(q .menu.selected)" "tile selected"
+shot 17-menu-tile
+act accept
+assert_eq "running:tile:sleeper" "$($QS_CMD ipc call app status)" "the tile starts its program"
+$QS_CMD ipc call app home >/dev/null
+wait_for 5 is_idle
+sleep 0.4
+act up up up left accept
+act pageDown up up accept
+assert_eq "tiles" "$(q .settings.picker)" "Tiles picker again"
+act accept
+sleep 0.5
+assert_eq "[]" "$(jq -c '.tiles' "$LOUNGE_SETTINGS")" "Remove deletes the tile"
 act back
 assert_eq "menu" "$(q .view)" "Back leaves settings"
+assert_eq "false" "$(q '.menu.labels | any(. == "Sleeper")')" "tile gone from the menu"
 
 # ---------------------------------------------------------------------------
 section "hot reload adoption"

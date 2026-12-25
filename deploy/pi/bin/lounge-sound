@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# lounge-sound: PipeWire audio outputs for the launcher (JSON out).
+#
+#   lounge-sound status     {"available":true,"default":{"id":51,"name":"…","description":"…"},
+#                            "outputs":[{"id":51,"name":"…","description":"…","default":true}]}
+#   lounge-sound test       plays a short test sound on the default output
+#   lounge-sound set <id>   makes output <id> the default
+#
+# Volume stays with the TV. Exit 1 on errors (message on stderr), 2 usage,
+# 3 when PipeWire is not available (status then prints {"available":false}).
+# LOUNGE_PW_DUMP, LOUNGE_WPCTL and LOUNGE_PW_PLAY replace pw-dump, wpctl and
+# pw-play (tests); LOUNGE_TEST_SOUND replaces the test sound file.
+set -u
+export LC_ALL=C
+PW_DUMP="${LOUNGE_PW_DUMP:-pw-dump}"
+WPCTL="${LOUNGE_WPCTL:-wpctl}"
+PW_PLAY="${LOUNGE_PW_PLAY:-pw-play}"
+SOUND="${LOUNGE_TEST_SOUND:-/usr/share/sounds/alsa/Front_Center.wav}"
+
+usage() { echo "usage: lounge-sound status|test|set <id>" >&2; exit 2; }
+
+dump=""
+if command -v "$PW_DUMP" >/dev/null 2>&1; then
+    dump=$("$PW_DUMP" 2>/dev/null)
+fi
+if [ -z "$dump" ]; then
+    [ "${1:-}" = status ] && { echo '{"available":false}'; exit 0; }
+    echo "PipeWire is not running" >&2
+    exit 3
+fi
+
+case "${1:-}" in
+    status)
+        jq -c '
+            ([.[] | select(.type == "PipeWire:Interface:Metadata" and .props["metadata.name"] == "default")
+                  | .metadata[]? | select(.key == "default.audio.sink") | .value.name][0]) as $def
+            | [.[] | select(.type == "PipeWire:Interface:Node"
+                            and .info.props["media.class"] == "Audio/Sink")
+                   | { id: .id, name: .info.props["node.name"],
+                       description: (.info.props["node.description"] // .info.props["node.name"]) }
+                   | .default = (.name == $def)] as $outs
+            | { available: true, default: ([$outs[] | select(.default)][0] // null), outputs: $outs }
+        ' <<<"$dump"
+        ;;
+    test)
+        [ -r "$SOUND" ] || { echo "test sound not found: $SOUND" >&2; exit 1; }
+        "$PW_PLAY" "$SOUND" || { echo "playback failed" >&2; exit 1; }
+        ;;
+    set)
+        [[ "${2:-}" =~ ^[0-9]+$ ]] || usage
+        "$WPCTL" set-default "$2" || exit 1
+        ;;
+    *)
+        usage
+        ;;
+esac

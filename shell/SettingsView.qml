@@ -15,6 +15,8 @@ Item {
     property var pickerOptions: []
     property var availableModes: []
     property var info: ({})
+    property var installedApps: []       // lounge-apps list
+    property var sound: ({})             // lounge-sound status
     property string version: (versionFile.text() || "").trim()
 
     // Pending display change (applied, waiting for confirmation).
@@ -27,17 +29,26 @@ Item {
 
     readonly property var items: [
         { id: "wifi", label: "Wi-Fi", value: wifiPanel.summary },
+        { id: "sound", label: "Sound", value: soundLabel() },
         { id: "mode", label: "Display mode", value: String(Config.display.mode) },
         { id: "scale", label: "Display scale", value: String(Config.display.scale) + "×" },
         { id: "startDir", label: "Start directory", value: prettyPath(Config.files.startDir) },
         { id: "startUrl", label: "Browser start page", value: startPageLabel(Config.browser.startUrl) },
         { id: "accent", label: "Accent color", value: accentLabel(Config.theme.accent), swatch: String(Config.theme.accent) },
         { id: "fontScale", label: "Font size", value: fontLabel(Config.theme.fontScale) },
+        { id: "tiles", label: "Tiles", value: Config.tiles.length > 0 ? Config.tiles.length + " added" : "None added" },
         { id: "console", label: Config.terminal.label || "Console", value: "" },
         { id: "about", label: "About", value: "" }
     ]
 
     // ---- labels ----------------------------------------------------------
+    function soundLabel() {
+        if (sound.available === undefined)
+            return "…";
+        if (!sound.available)
+            return "PipeWire not installed";
+        return sound.default ? sound.default.description : "No output (TV off?)";
+    }
     function prettyPath(p) {
         return p && p.startsWith(Config.home) ? "~" + p.substring(Config.home.length) : (p || "");
     }
@@ -59,6 +70,8 @@ Item {
         picker = "";
         modesProc.running = true;
         wifiPanel.refreshStatus();
+        appsProc.running = true;
+        soundStatusProc.running = true;
     }
 
     // Called on Home / leaving: close pickers, revert an unconfirmed display change.
@@ -108,6 +121,14 @@ Item {
         case "wifi":
             wifiPanel.open();
             break;
+        case "sound":
+            opts = soundOptions();
+            soundStatusProc.running = true;
+            break;
+        case "tiles":
+            opts = tileOptions();
+            appsProc.running = true;         // refresh: a web app may have just been installed
+            break;
         case "console":
             AppRunner.launchById("terminal", "");
             return;
@@ -142,6 +163,118 @@ Item {
         case "fontScale":
             Settings.set("theme.fontScale", opt.value);
             break;
+        case "tiles":
+            applyTile(String(opt.value));
+            break;
+        case "sound":
+            applySound(String(opt.value));
+            break;
+        }
+    }
+
+    // ---- sound -----------------------------------------------------------
+    // Test sound first, then the outputs (the default one checked).
+    function soundOptions() {
+        if (!sound.available)
+            return [{ label: "PipeWire is not installed (make setup)", value: "" }];
+        const opts = [{ label: "\u266a  Play test sound", value: "test" }];
+        for (const o of (sound.outputs || []))
+            opts.push({ label: (o.default ? "\u2713  " : "     ") + o.description, value: "set:" + o.id });
+        if ((sound.outputs || []).length === 0)
+            opts.push({ label: "     No outputs (is the TV on?)", value: "" });
+        return opts;
+    }
+
+    function applySound(v) {
+        if (v === "test") {
+            soundProc.command = ["lounge-sound", "test"];
+            message("Playing a test sound…");
+        } else if (v.startsWith("set:")) {
+            soundProc.command = ["lounge-sound", "set", v.substring(4)];
+        } else {
+            return;
+        }
+        soundProc.running = true;
+    }
+
+    Process {
+        id: soundStatusProc
+        command: ["lounge-sound", "status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.sound = JSON.parse(text) || {};
+                } catch (e) {
+                    root.sound = { available: false };
+                }
+                if (root.picker === "sound") {
+                    const keep = root.pickerIndex;
+                    root.pickerOptions = root.soundOptions();
+                    root.pickerIndex = Math.min(keep, root.pickerOptions.length - 1);
+                }
+            }
+        }
+    }
+
+    Process {
+        id: soundProc
+        stderr: StdioCollector { id: soundErr }
+        onExited: code => {
+            if (code !== 0)
+                root.message("Sound: " + (soundErr.text.trim() || ("error " + code)));
+            soundStatusProc.running = true;
+        }
+    }
+
+    // ---- tiles -----------------------------------------------------------
+    // Added tiles first (Enter removes), then installed apps not added yet.
+    function tileOptions() {
+        const added = Config.tiles || [];
+        const opts = added.map(t => ({ label: "\u2715  Remove " + t.label, value: "remove:" + t.id }));
+        for (const a of installedApps) {
+            if (added.some(t => t.desktop === a.id))
+                continue;
+            opts.push({ label: "+  " + a.name, sub: a.pwa ? "web app" : "", value: "add:" + a.id });
+        }
+        if (opts.length === 0)
+            opts.push({ label: appsProc.running ? "Looking for applications…" : "No installed applications found", value: "" });
+        return opts;
+    }
+
+    function applyTile(v) {
+        const tiles = Config.tiles || [];
+        if (v.startsWith("remove:")) {
+            const id = v.substring(7);
+            const t = tiles.find(x => x.id === id);
+            Settings.set("tiles", tiles.filter(x => x.id !== id));
+            message("Tile removed: " + (t ? t.label : id));
+        } else if (v.startsWith("add:")) {
+            const a = installedApps.find(x => x.id === v.substring(4));
+            if (!a)
+                return;
+            Settings.set("tiles", tiles.concat([{
+                id: "tile:" + a.id, label: a.name, cmd: a.cmd, iconPath: a.icon || "", desktop: a.id
+            }]));
+            message("Tile added: " + a.name);
+        }
+    }
+
+    Process {
+        id: appsProc
+        command: ["lounge-apps", "list"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.installedApps = JSON.parse(text) || [];
+                } catch (e) {
+                    root.installedApps = [];
+                }
+                if (root.picker === "tiles") {
+                    const keep = root.pickerIndex;
+                    root.pickerOptions = root.tileOptions();
+                    root.pickerIndex = Math.min(keep, root.pickerOptions.length - 1);
+                }
+            }
         }
     }
 
@@ -272,6 +405,7 @@ Item {
             picker: picker,
             pickerIndex: pickerIndex,
             pickerOption: pickerOptions[pickerIndex] ? String(pickerOptions[pickerIndex].value) : "",
+            pickerLabels: pickerOptions.map(o => o.label),
             confirm: confirmDialog.visible,
             confirmRemaining: confirmDialog.remaining,
             dirPicker: picker === "startDir" ? dirPicker.stateInfo() : null,
@@ -394,6 +528,7 @@ Item {
             model: root.pickerOptions
             currentIndex: root.pickerIndex
             highlightMoveDuration: Theme.animMs
+            highlightResizeDuration: 0
             keyNavigationEnabled: false
             highlight: Rectangle {
                 color: Theme.accentSoft

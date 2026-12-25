@@ -15,6 +15,7 @@ Singleton {
     readonly property var merged: build(Settings.data)
 
     readonly property var apps: merged.apps
+    readonly property var tiles: merged.tiles || []
     readonly property var files: merged.files
     readonly property var browser: merged.browser
     readonly property var terminal: merged.terminal
@@ -29,6 +30,7 @@ Singleton {
     function defaults() {
         return {
             apps: Defaults.apps,
+            tiles: Defaults.tiles,
             files: Defaults.files,
             browser: Defaults.browser,
             terminal: Defaults.terminal,
@@ -104,6 +106,8 @@ Singleton {
             // Never power off or reboot the development machine.
             m.power = { reboot: ["true"], poweroff: ["true"] };
         }
+        // Tiles added in Settings come after the configured apps.
+        m.apps = (m.apps || []).concat((m.tiles || []).filter(t => t && t.id && t.cmd));
         return m;
     }
 }

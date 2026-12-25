@@ -11,7 +11,9 @@ with a USB air-mouse remote: arrow keys, Enter, Back and Home.
 - Chromium in a maximized window with tabs (Home closes it).
 - One app at a time. Home closes the running app and takes you back to the
   launcher.
-- A settings screen: Wi-Fi (networks, password, forget, on/off), display mode
+- Tiles for installed applications and Chromium web apps (Settings → Tiles).
+- A settings screen: Wi-Fi (networks, password, forget, on/off), sound
+  (output, test sound), display mode
   and scale (with a 15 s confirmation), start directory, browser start page,
   accent color, font size, and a full-screen console (foot).
 
@@ -143,8 +145,14 @@ Examples:
 }
 ```
 
-To add a tile, add one entry to `apps` in `config.js`. You do not need to
-change any QML.
+To add a tile for an installed application, use Settings → Tiles: it lists
+the programs and Chromium web apps that have a `.desktop` file. A web app
+(for example Jellyfin) is installed in the launcher's browser: open the site,
+then menu → Cast, save and share → Install page as app. It then shows up in
+Settings → Tiles and starts full-screen with the browser's dark mode and scale.
+
+For a tile with a hand-written command, add one entry to `apps` in
+`config.js`. You do not need to change any QML.
 
 ```js
 { id: "youtube", label: "YouTube", icon: "youtube",

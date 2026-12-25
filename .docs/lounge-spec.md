@@ -296,6 +296,28 @@ is alive (`kill -0`) and cleans up a stale PID file.
   text output.
 - Exits 2 when `wlr-randr` or a Wayland output is unavailable (local mode).
 
+**`lounge-apps`** (Python) — `list` prints the installed applications from
+`.desktop` files (`$XDG_DATA_HOME/applications`, then `$XDG_DATA_DIRS`; user
+entries override system ones): `{id, name, cmd, icon, pwa}`. Skips
+NoDisplay/Hidden/terminal entries; drops Exec field codes; resolves the icon
+(hicolor sizes, pixmaps). Chromium web apps (`--app-id=`) run through
+`lounge-chromium` with the browser options plus `--start-fullscreen`
+(`{uiScale}` replaced by the launcher). A PWA installed in the launcher's
+Chromium profile (menu → Install) gets a `.desktop` file and appears here.
+`LOUNGE_APPS_DIRS` replaces the XDG dirs in tests.
+
+**`lounge-sound`** — PipeWire outputs: `status` (`pw-dump` JSON → `{available,
+default, outputs: [{id, name, description, default}]}`), `test` (`pw-play` of
+`/usr/share/sounds/alsa/Front_Center.wav`), `set <id>` (`wpctl set-default`).
+
+**Audio.** The HDMI ALSA device of the Pi accepts **one client at a time**
+(a second `aplay -D default` fails with "device busy") and needs the TV to be
+on. With Chromium and VLC opening it directly, a browser started while
+anything else held the card (a closing previous instance, VLC) played
+silently until restarted. PipeWire (with pipewire-pulse for Chromium and VLC,
+pipewire-alsa for ALSA programs) is the only client of the card, mixes the
+programs and reconnects when the TV comes back. Volume stays with the TV.
+
 **Output hotplug.** A TV that is switched off disappears as an output (Qt
 logs "There are no outputs - creating placeholder screen"). When it comes back,
 labwc enables it with its preferred mode (4K@60 on the LG, which shows "no
@@ -555,6 +577,7 @@ cancels. Changes are written to `~/.config/lounge/settings.json` and override
 
 | Entry | Options | Notes |
 |---|---|---|
+| Sound | "Play test sound" and the PipeWire outputs (default checked; Enter makes one the default); the row shows the default output | through `lounge-sound`; volume stays with the TV |
 | Wi-Fi | full-screen panel (8.2); the row shows the connected network, "Off" or "Not connected" | through `lounge-wifi` |
 | Display mode | `lounge-apply-display --list` output (e.g. `3840x2160@60`, `3840x2160@30`, `1920x1080@60`); fallback to `Config.display.modes` when the list is unavailable | applied with confirmation (8.1) |
 | Display scale | `1`, `1.25`, `1.5`, `2` | applied with confirmation (8.1) |
@@ -562,6 +585,7 @@ cancels. Changes are written to `~/.config/lounge/settings.json` and override
 | Browser start page | `Config.browser.startPages` (label + URL) | arbitrary URL: edit `settings.json` |
 | Accent color | presets from `Config.theme.accents` | live |
 | Font size | Small / Medium / Large (0.85 / 1.0 / 1.2 × base) | live |
+| Tiles | added tiles ("✕ Remove …") and installed applications not added yet ("+ …", web apps first) from `lounge-apps list` | saved as `tiles` in settings.json, shown after `apps` |
 | Console | starts `Config.terminal.cmd` (default `foot --fullscreen`, 16 pt) as app id `terminal` | Home closes it like any app; needs a keyboard |
 | About | launcher version, Quickshell version, hostname, IP address | read-only, from `lounge-info` |
 
@@ -764,7 +788,7 @@ lists targets from `## comments`.
 
 | Target | Behaviour |
 |---|---|
-| `make setup` | One-time Pi setup over `pi_tty`: install packages (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, libinput-tools, foot, qt6ct; `fontconfig` and `fonts-dejavu-core`, because Lite ships no fonts at all; git, cmake, ninja-build, pkg-config, ccache, spirv-tools, Qt6 base/declarative/wayland/svg/shadertools dev packages including the `-private-dev` variants, libwayland-dev, wayland-protocols, libcli11-dev, libjemalloc-dev, libdrm-dev) and the QML runtime modules (`qml6-module-qtquick`, `qml6-module-qt-labs-folderlistmodel`, …) plus `qt6-svg-plugins` for the SVG icons. All names verified with `apt-cache policy` on Trixie. Then `make system`, console autologin (`raspi-config nonint do_boot_behaviour B2`), and an idempotent append of the profile snippet to `~/.bash_profile` (marker comment). |
+| `make setup` | One-time Pi setup over `pi_tty`: install packages (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, libinput-tools, foot, qt6ct, pipewire, pipewire-pulse, wireplumber, pipewire-alsa; `fontconfig` and `fonts-dejavu-core`, because Lite ships no fonts at all; git, cmake, ninja-build, pkg-config, ccache, spirv-tools, Qt6 base/declarative/wayland/svg/shadertools dev packages including the `-private-dev` variants, libwayland-dev, wayland-protocols, libcli11-dev, libjemalloc-dev, libdrm-dev) and the QML runtime modules (`qml6-module-qtquick`, `qml6-module-qt-labs-folderlistmodel`, …) plus `qt6-svg-plugins` for the SVG icons. All names verified with `apt-cache policy` on Trixie. Then `make system`, console autologin (`raspi-config nonint do_boot_behaviour B2`), and an idempotent append of the profile snippet to `~/.bash_profile` (marker comment). |
 | `make build-qs` | Uploads `deploy/pi/build-quickshell.sh` and runs it with a tty: clone/fetch `QS_REPO` into `~/src/quickshell`, checkout `QS_REF`, `cmake -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DDISTRIBUTOR="lounge-shell" $LEAN_OPTS $QS_CMAKE_OPTS`, where `LEAN_OPTS` disables the features the launcher does not use (crash handler, X11, i3, Hyprland, screencopy, PipeWire, PAM, polkit, greetd, UPower, tray, MPRIS, notifications, Bluetooth, network) and with them their build dependencies, `cmake --build -j$QS_JOBS`, `sudo cmake --install`, write the commit hash to `~/.lounge-quickshell.rev`. |
 | `make sync` | `rsync -az --delete` of `shell/` to `~/.config/quickshell/$QS_CONFIG/` (excludes editor files, `.git`, `*.qmlc`). |
 | `make watch` | Initial sync, then sync on every change in `shell/` (`inotifywait -r -m` on close_write, create, delete, move; ~150 ms debounce). A sync error is printed and does not stop the loop. |

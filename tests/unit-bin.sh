@@ -243,4 +243,78 @@ W bogus 2>/dev/null; assert_eq 2 $? "unknown command → exit 2"
 assert_eq '{"available":false}' "$(LOUNGE_NMCLI=/nonexistent lounge-wifi status)" "no NetworkManager → available:false"
 LOUNGE_NMCLI=/nonexistent lounge-wifi list 2>/dev/null; assert_eq 3 $? "no NetworkManager → exit 3"
 
+section "lounge-apps"
+AD="$TMP/apps"
+mkdir -p "$AD/user/applications" "$AD/user/icons/hicolor/128x128/apps" "$AD/sys/applications/sub" "$AD/sys/pixmaps"
+cat >"$AD/user/applications/chrome-abc123-Default.desktop" <<'DESK'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Jellyfin
+Name[pl]=Jellyfin PL
+Exec=/usr/bin/chromium --user-data-dir=/home/x/.config/lounge/chromium --profile-directory=Default --app-id=abc123 %U
+Icon=chrome-abc123-Default
+DESK
+: >"$AD/user/icons/hicolor/128x128/apps/chrome-abc123-Default.png"
+cat >"$AD/sys/applications/sub/my-app.desktop" <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=My App
+Exec="/opt/my app/run" --flag %F
+Icon=myapp
+[Desktop Action Other]
+Name=Ignored
+Exec=other
+DESK
+: >"$AD/sys/pixmaps/myapp.png"
+printf '[Desktop Entry]\nType=Application\nName=Hidden\nExec=x\nNoDisplay=true\n' >"$AD/sys/applications/hidden.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Top\nExec=htop\nTerminal=true\n' >"$AD/sys/applications/htop.desktop"
+printf '[Desktop Entry]\nType=Application\nName=System copy\nExec=old\n' >"$AD/sys/applications/chrome-abc123-Default.desktop"
+apps=$(LOUNGE_APPS_DIRS="$AD/user:$AD/sys" lounge-apps list)
+assert_eq "chrome-abc123-Default|sub-my-app" "$(jq -r 'map(.id) | join("|")' <<<"$apps")" \
+    "PWAs first; NoDisplay, Terminal and overridden system entries skipped; subdir ids"
+assert_eq "Jellyfin:true" "$(jq -r '.[0] | "\(.name):\(.pwa)"' <<<"$apps")" "unlocalised name, PWA detected"
+assert_eq "lounge-chromium" "$(jq -r '.[0].cmd[0]' <<<"$apps")" "PWA runs through lounge-chromium"
+assert_match "--force-device-scale-factor=\{uiScale\}.*--app-id=abc123" "$(jq -r '.[0].cmd | join(" ")' <<<"$apps")" \
+    "browser options plus the original arguments"
+assert_eq "false" "$(jq -r '.[0].cmd | any(. == "%U")' <<<"$apps")" "field codes removed"
+assert_eq "$AD/user/icons/hicolor/128x128/apps/chrome-abc123-Default.png" "$(jq -r '.[0].icon' <<<"$apps")" "theme icon found"
+assert_eq '["/opt/my app/run","--flag"]' "$(jq -c '.[1].cmd' <<<"$apps")" "quoted Exec split, %F dropped"
+assert_eq "$AD/sys/pixmaps/myapp.png" "$(jq -r '.[1].icon' <<<"$apps")" "pixmaps icon found"
+lounge-apps bogus 2>/dev/null; assert_eq 2 $? "usage → exit 2"
+
+section "lounge-sound"
+SD="$TMP/sound"
+mkdir -p "$SD"
+cat >"$SD/dump.json" <<'JSON'
+[
+ {"id": 30, "type": "PipeWire:Interface:Metadata", "props": {"metadata.name": "default"},
+  "metadata": [{"subject": 0, "key": "default.audio.sink", "type": "Spa:String:JSON",
+                "value": {"name": "alsa_output.hdmi0"}}]},
+ {"id": 51, "type": "PipeWire:Interface:Node",
+  "info": {"props": {"media.class": "Audio/Sink", "node.name": "alsa_output.hdmi0",
+                     "node.description": "Built-in Audio Digital Stereo (HDMI)"}}},
+ {"id": 52, "type": "PipeWire:Interface:Node",
+  "info": {"props": {"media.class": "Audio/Sink", "node.name": "alsa_output.hdmi1"}}},
+ {"id": 60, "type": "PipeWire:Interface:Node",
+  "info": {"props": {"media.class": "Stream/Output/Audio", "node.name": "chromium"}}}
+]
+JSON
+printf '#!/bin/sh\ncat "%s/dump.json"\n' "$SD" >"$FAKEBIN/fake-pw-dump"
+printf '#!/bin/sh\necho "$@" >"%s/wpctl.log"\n' "$SD" >"$FAKEBIN/fake-wpctl"
+printf '#!/bin/sh\necho "$@" >"%s/play.log"\n' "$SD" >"$FAKEBIN/fake-pw-play"
+chmod +x "$FAKEBIN"/fake-pw-dump "$FAKEBIN"/fake-wpctl "$FAKEBIN"/fake-pw-play
+S() { LOUNGE_PW_DUMP="$FAKEBIN/fake-pw-dump" LOUNGE_WPCTL="$FAKEBIN/fake-wpctl" LOUNGE_PW_PLAY="$FAKEBIN/fake-pw-play" lounge-sound "$@"; }
+st=$(S status)
+assert_eq "true:51:Built-in Audio Digital Stereo (HDMI)" "$(jq -r '"\(.available):\(.default.id):\(.default.description)"' <<<"$st")" "default output from the metadata"
+assert_eq "51:true|52:false" "$(jq -r '.outputs | map("\(.id):\(.default)") | join("|")' <<<"$st")" "only sinks are outputs (no streams)"
+assert_eq "alsa_output.hdmi1" "$(jq -r '.outputs[1].description' <<<"$st")" "description falls back to the node name"
+S set 52; assert_eq "set-default 52" "$(cat "$SD/wpctl.log")" "set → wpctl set-default"
+S set abc 2>/dev/null; assert_eq 2 $? "set needs a numeric id"
+: >"$SD/test.wav"
+LOUNGE_TEST_SOUND="$SD/test.wav" S test; assert_eq "$SD/test.wav" "$(cat "$SD/play.log")" "test plays the test sound"
+LOUNGE_TEST_SOUND=/nonexistent S test 2>/dev/null; assert_eq 1 $? "missing test sound → exit 1"
+assert_eq '{"available":false}' "$(LOUNGE_PW_DUMP=/nonexistent lounge-sound status)" "no PipeWire → available:false"
+LOUNGE_PW_DUMP=/nonexistent lounge-sound test 2>/dev/null; assert_eq 3 $? "no PipeWire → exit 3"
+
 summary

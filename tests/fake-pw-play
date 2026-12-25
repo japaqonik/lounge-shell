@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake pw-play for tests: records what was played.
+echo "$@" >>"${FAKE_PW:?}/played"

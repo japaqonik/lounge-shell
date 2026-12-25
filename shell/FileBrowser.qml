@@ -415,6 +415,7 @@ Item {
             model: root.entries
             boundsBehavior: Flickable.StopAtBounds
             highlightMoveDuration: Theme.animMs
+            highlightResizeDuration: 0
             highlightRangeMode: ListView.ApplyRange
             preferredHighlightBegin: Theme.rowHeight * 2
             preferredHighlightEnd: height - Theme.rowHeight * 2

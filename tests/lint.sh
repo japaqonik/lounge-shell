@@ -7,13 +7,23 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/tests/lib.sh"
 cd "$ROOT" || exit 1
 
-mapfile -t SCRIPTS < <(
-    { ls deploy/pi/bin/* deploy/scripts/*.sh deploy/pi/build-quickshell.sh tests/*.sh tests/tours/*.sh; } 2>/dev/null
+# Shell scripts, and Python helpers (by shebang) checked separately.
+mapfile -t ALL < <(
+    { ls deploy/pi/bin/* deploy/scripts/*.sh deploy/pi/build-quickshell.sh tests/*.sh tests/tours/*.sh tests/fake-*; } 2>/dev/null
 )
+SCRIPTS=() PYTHON=()
+for f in "${ALL[@]}"; do
+    if head -1 "$f" | grep -q python; then PYTHON+=("$f"); else SCRIPTS+=("$f"); fi
+done
 
 section "bash -n"
 for f in "${SCRIPTS[@]}"; do
     if out=$(bash -n "$f" 2>&1); then pass "$f"; else fail "$f" "$out"; fi
+done
+
+section "python"
+for f in "${PYTHON[@]}"; do
+    if out=$(python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])' "$f" 2>&1); then pass "$f"; else fail "$f" "$out"; fi
 done
 
 section "shellcheck"

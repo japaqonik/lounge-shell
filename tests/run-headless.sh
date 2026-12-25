@@ -46,6 +46,30 @@ printf 'Home\t80\tWPA2\nCafé\t60\t\nNeighbour\t40\tWPA2\n' >"$FAKE_NM/networks"
 echo Home >"$FAKE_NM/active"
 printf 'u-home\tHome\n' >"$FAKE_NM/saved"
 
+# Fake PipeWire: two HDMI outputs, the first one is the default.
+export FAKE_PW="$TMP/pw" LOUNGE_PW_DUMP="$ROOT/tests/fake-pw-dump" \
+       LOUNGE_WPCTL="$ROOT/tests/fake-wpctl" LOUNGE_PW_PLAY="$ROOT/tests/fake-pw-play"
+mkdir -p "$FAKE_PW"
+export LOUNGE_TEST_SOUND="$FAKE_PW/Front_Center.wav"
+: >"$LOUNGE_TEST_SOUND"
+cat >"$FAKE_PW/dump.json" <<'JSON'
+[{"id": 30, "type": "PipeWire:Interface:Metadata", "props": {"metadata.name": "default"},
+  "metadata": [{"key": "default.audio.sink", "value": {"name": "hdmi0"}}]},
+ {"id": 51, "type": "PipeWire:Interface:Node",
+  "info": {"props": {"media.class": "Audio/Sink", "node.name": "hdmi0", "node.description": "HDMI 1 (LG TV)"}}},
+ {"id": 52, "type": "PipeWire:Interface:Node",
+  "info": {"props": {"media.class": "Audio/Sink", "node.name": "hdmi1", "node.description": "HDMI 2"}}}]
+JSON
+
+# Installed applications for Settings → Tiles: a Chromium web app and a
+# program that can really run.
+export LOUNGE_APPS_DIRS="$TMP/appdata"
+mkdir -p "$LOUNGE_APPS_DIRS/applications"
+printf '[Desktop Entry]\nType=Application\nName=Jellyfin\nExec=chromium --app-id=abc %%U\n' \
+    >"$LOUNGE_APPS_DIRS/applications/chrome-abc-Default.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Sleeper\nExec=sleep 30\n' \
+    >"$LOUNGE_APPS_DIRS/applications/sleeper.desktop"
+
 # Fixture settings: fake player (videos), images without a program, fixture
 # paths, short display confirmation.
 cat >"$LOUNGE_SETTINGS" <<EOF

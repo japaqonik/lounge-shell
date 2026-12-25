@@ -36,6 +36,11 @@ var apps = [
 
 // File browser. The whole file system can be browsed; every file is listed,
 // but only files of a type below with an "open" command can be opened.
+// Tiles added in Settings → Tiles (installed applications and Chromium web
+// apps, from their .desktop files). Shown after `apps`; kept in settings.json:
+//   { id: "tile:<desktop id>", label, cmd: [argv], iconPath, desktop: "<desktop id>" }
+var tiles = [];
+
 var files = {
     startDir: "~/Videos",
     showHidden: false,

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Fake wpctl for tests: "set-default <id>" moves the default sink in dump.json.
+[ "$1" = set-default ] || exit 1
+f="${FAKE_PW:?}/dump.json"
+name=$(jq -r --argjson id "$2" '.[] | select(.id == $id) | .info.props["node.name"]' "$f")
+[ -n "$name" ] || { echo "no node $2" >&2; exit 1; }
+jq --arg n "$name" '(.[] | select(.type == "PipeWire:Interface:Metadata") | .metadata[0].value.name) = $n' "$f" >"$f.new" && mv "$f.new" "$f"

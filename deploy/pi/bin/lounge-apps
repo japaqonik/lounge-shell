@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""lounge-apps: installed applications for launcher tiles (JSON on stdout).
+
+    lounge-apps list    [{"id", "name", "cmd": [argv], "icon": path or "", "pwa": bool}]
+
+Reads the .desktop files in $XDG_DATA_HOME/applications and every
+$XDG_DATA_DIRS/applications (user entries override system ones with the same
+id). Skips NoDisplay/Hidden entries, terminal programs and entries without
+Exec. Field codes (%u, %F, ...) are removed from Exec.
+
+Chromium web apps (PWAs: Exec has --app-id=) are started through
+lounge-chromium with the launcher's browser options: {uiScale} is replaced by
+the launcher, --start-fullscreen fills the TV.
+
+LOUNGE_APPS_DIRS (colon-separated data dirs) replaces the XDG dirs (tests).
+"""
+import json
+import os
+import re
+import shlex
+import sys
+
+CHROMIUM_BINS = {"chromium", "chromium-browser", "google-chrome", "google-chrome-stable"}
+PWA_OPTIONS = ["--ozone-platform=wayland", "--start-fullscreen", "--no-first-run",
+               "--noerrdialogs", "--password-store=basic", "--force-dark-mode",
+               "--force-device-scale-factor={uiScale}"]
+ICON_SIZES = ["scalable", "512x512", "256x256", "192x192", "128x128", "96x96", "64x64", "48x48"]
+
+
+def data_dirs():
+    if os.environ.get("LOUNGE_APPS_DIRS"):
+        return [d for d in os.environ["LOUNGE_APPS_DIRS"].split(":") if d]
+    home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    system = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    return [home] + [d for d in system.split(":") if d]
+
+
+def parse_desktop(path):
+    """Returns the [Desktop Entry] group as a dict (unlocalised keys only)."""
+    entry, in_group = {}, False
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("["):
+                    in_group = line == "[Desktop Entry]"
+                elif in_group and "=" in line and not line.startswith("#"):
+                    key, value = line.split("=", 1)
+                    key = key.strip()
+                    if "[" not in key:
+                        entry[key] = value.strip()
+    except OSError:
+        return {}
+    return entry
+
+
+def exec_argv(exec_line):
+    """Splits Exec like the desktop entry spec and drops field codes."""
+    try:
+        args = shlex.split(exec_line)
+    except ValueError:
+        return []
+    out = []
+    for a in args:
+        if re.fullmatch(r"%[fFuUdDnNickvm]", a):
+            continue
+        out.append(a.replace("%%", "%"))
+    return out
+
+
+def find_icon(name, dirs):
+    if not name:
+        return ""
+    if os.path.isabs(name):
+        return name if os.path.isfile(name) else ""
+    for d in dirs:
+        for size in ICON_SIZES:
+            for ext in (".svg", ".png"):
+                p = os.path.join(d, "icons", "hicolor", size, "apps", name + ext)
+                if os.path.isfile(p):
+                    return p
+    for d in dirs:
+        for ext in (".svg", ".png", ".xpm"):
+            p = os.path.join(d, "pixmaps", name + ext)
+            if os.path.isfile(p):
+                return p
+    return ""
+
+
+def app_command(argv):
+    """Chromium web apps run through lounge-chromium with the browser options."""
+    if argv and os.path.basename(argv[0]) in CHROMIUM_BINS and any(a.startswith("--app-id=") for a in argv):
+        return ["lounge-chromium"] + PWA_OPTIONS + argv[1:], True
+    return argv, False
+
+
+def list_apps():
+    dirs = data_dirs()
+    seen, apps = set(), []
+    for d in dirs:
+        appdir = os.path.join(d, "applications")
+        if not os.path.isdir(appdir):
+            continue
+        for root, _, files in os.walk(appdir):
+            for fn in sorted(files):
+                if not fn.endswith(".desktop"):
+                    continue
+                path = os.path.join(root, fn)
+                desktop_id = os.path.relpath(path, appdir).replace(os.sep, "-")[:-len(".desktop")]
+                if desktop_id in seen:
+                    continue
+                seen.add(desktop_id)
+                e = parse_desktop(path)
+                if e.get("Type", "Application") != "Application":
+                    continue
+                if e.get("NoDisplay") == "true" or e.get("Hidden") == "true" or e.get("Terminal") == "true":
+                    continue
+                argv = exec_argv(e.get("Exec", ""))
+                if not argv or not e.get("Name"):
+                    continue
+                cmd, pwa = app_command(argv)
+                apps.append({"id": desktop_id, "name": e["Name"], "cmd": cmd,
+                             "icon": find_icon(e.get("Icon", ""), dirs), "pwa": pwa})
+    apps.sort(key=lambda a: (not a["pwa"], a["name"].lower()))
+    return apps
+
+
+def main():
+    if sys.argv[1:] != ["list"]:
+        print("usage: lounge-apps list", file=sys.stderr)
+        return 2
+    json.dump(list_apps(), sys.stdout, ensure_ascii=False)
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
