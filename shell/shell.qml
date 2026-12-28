@@ -65,8 +65,8 @@ ShellRoot {
                     AppRunner.home();
                     return true;
                 }
-                // While an app runs (or starts), the launcher stays passive.
-                if (AppRunner.busy)
+                // While an app is on screen (or starts), the launcher stays passive.
+                if (AppRunner.foreground)
                     return true;
                 if (a === "accept" && Date.now() - AppRunner.lastFinishedAt < (Config.input.debounceMs || 0))
                     return true;
@@ -145,7 +145,7 @@ ShellRoot {
             Rectangle {
                 id: runningOverlay
                 anchors.fill: parent
-                visible: AppRunner.busy
+                visible: AppRunner.foreground
                 color: Theme.background
                 z: 50
 
@@ -161,20 +161,14 @@ ShellRoot {
                     Item { width: 1; height: Theme.unit }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: (AppRunner.phase === "starting" ? "Starting " : "Running: ") + appLabel(AppRunner.currentApp)
+                        text: (AppRunner.phase === "starting" ? "Starting " : "Running: ") + AppRunner.labelFor(AppRunner.currentApp)
                         color: Theme.text
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontLarge
-
-                        function appLabel(id) {
-                            const app = AppRunner.findApp(id);
-                            const type = app ? null : Config.fileTypeById(id);
-                            return app ? app.label : type ? (type.label || id).toLowerCase() : id;
-                        }
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: "Press Home to close"
+                        text: "Home: back to the menu"
                         color: Theme.textDim
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontNormal
@@ -227,6 +221,14 @@ ShellRoot {
                 }
                 function onFinished(appId, code) {
                     root.forceActiveFocus();
+                }
+                function onClosing(appId) {
+                    toast.show("Closing " + AppRunner.labelFor(appId) + "…");
+                }
+                // Hidden: the launcher is on screen again and takes the keys.
+                function onPhaseChanged() {
+                    if (AppRunner.phase === "hidden")
+                        root.forceActiveFocus();
                 }
                 function onFailed(appId, reason) {
                     const app = AppRunner.findApp(appId);
@@ -333,7 +335,7 @@ ShellRoot {
         }
         // Opens the file browser at `path` (scripted tours start from a known folder).
         function browse(path: string): string {
-            if (AppRunner.busy)
+            if (AppRunner.foreground)
                 return "busy";
             root.showView("files");
             files.setDir(path);

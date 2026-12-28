@@ -51,7 +51,7 @@ smoke: ## Health check of the Pi
 test: ## Single-instance lock test over IPC on the Pi
 > @$(S)/test.sh
 
-stop-app: ## Same as pressing Home on the remote
+stop-app: ## Close the running app (Home, then Close on the menu)
 > @$(S)/remote.sh stop-app
 
 keys: ## Show key codes from the remote (libinput) on the Pi

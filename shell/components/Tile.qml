@@ -9,6 +9,8 @@ Rectangle {
     property string iconName: "app"
     property string iconPath: ""         // app icon file (PNG/SVG) instead of iconName
     property bool selected: false
+    property bool ownFrame: true         // border + zoom when selected (false: the menu draws a fixed frame)
+    property bool running: false         // dot: the app runs in the background
 
     signal hovered()
 
@@ -17,10 +19,21 @@ Rectangle {
     radius: Theme.radius
     color: selected ? Theme.surfaceHigh : Theme.surface
     border.width: Theme.border
-    border.color: selected ? Theme.accent : "transparent"
-    scale: selected ? 1.06 : 1.0
+    border.color: selected && ownFrame ? Theme.accent : "transparent"
+    scale: selected && ownFrame ? 1.06 : 1.0
 
     Behavior on scale { NumberAnimation { duration: Theme.animMs } }
+
+    Rectangle {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: Theme.spacing
+        width: Theme.unit * 2.5
+        height: width
+        radius: width / 2
+        color: Theme.accent
+        visible: root.running
+    }
 
     Column {
         anchors.centerIn: parent

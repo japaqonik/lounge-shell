@@ -19,9 +19,13 @@ with a USB air-mouse remote: arrow keys, Enter, Back and Home.
   the corner.
 - A console-style file browser over the whole file system. Videos, music and
   images open in VLC; the program for each file type is configurable.
-- Chromium in a maximized window with tabs (Home closes it).
-- One app at a time. Home closes the running app and takes you back to the
-  launcher.
+- Chromium in a maximized window with tabs.
+- One app at a time. Home pauses the media and hides the app behind the
+  launcher; opening the same tile again brings it back at once, opening
+  another one closes it first. Down on the menu shows the app in the
+  background with Return and Close.
+- Tiles in a carousel: the selected one always sits in the middle, under a
+  fixed focus frame.
 - Tiles for installed applications and Chromium web apps (Settings → Tiles).
 - A settings screen: Wi-Fi (networks, password, forget, on/off), sound
   (output, test sound), display mode
@@ -153,7 +157,7 @@ Examples:
 {
   "browser": { "startUrl": "https://example.org" },
   "theme": { "accent": "#ff9800" },
-  "ui": { "layout": "grid", "background": "/home/pi/Pictures/wall.jpg" }
+  "ui": { "background": "/home/pi/Pictures/wall.jpg" }
 }
 ```
 

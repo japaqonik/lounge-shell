@@ -123,14 +123,12 @@ var keys = {
 
 var input = {
     debounceMs: 300,         // ignore Enter this long after an app exits
-    closeGraceMs: 5000       // Home: wait this long for the app window to close before SIGTERM
+    closeGraceMs: 5000       // Close: wait this long for the app window to close before SIGTERM
 };
 
 var ui = {
     clock: true,
     clock24h: true,
-    layout: "row",           // "row" or "grid"
-    gridColumns: 4,
     background: "",          // image path, empty = solid color
     fullscreen: false,       // labwc maximizes the window; true = request fullscreen
     // VLC and the console relative to the display scale: 2 = twice as big

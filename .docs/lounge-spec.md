@@ -52,9 +52,9 @@ first full test run on the Pi (see §14).
 | F1 | Main menu | Two large application tiles (Browser, Files) and small round icons in the top-right corner (Settings, Power) next to a clock. |
 | F2 | File browser | Console-style directory listing navigated with the arrow keys. |
 | F3 | Playback | Selecting a video file launches VLC in fullscreen. |
-| F4 | Browser | Chromium in a maximized window with tabs (not kiosk), so several pages can be open. Home closes the whole browser. |
+| F4 | Browser | Chromium in a maximized window with tabs (not kiosk), so several pages can be open. Home hides it (5.4). |
 | F5 | One app at a time | Either the browser or VLC, never both and never two instances, even after a launcher restart. |
-| F6 | Home | The Home button closes the running application and returns to the launcher. Back belongs to the application (browser history) and to launcher navigation. |
+| F6 | Home | The Home button pauses media and hides the running application behind the launcher; it is closed when another app is opened or with Close on the menu (5.4). Back belongs to the application (browser history) and to launcher navigation. |
 | F7 | Settings screen | Display (mode, scale), start directory, browser start page, theme, system info. |
 | F8 | Configuration | Appearance and the application list are configurable without touching QML. |
 | F9 | State preservation | After an application exits, the launcher shows the same view, directory and selection as before. |
@@ -153,7 +153,7 @@ lounge-shell/
 │   ├── Theme.qml                # singleton: colors, fonts, sizes (derived from Config)
 │   ├── AppRunner.qml            # singleton: process state machine, lock, adoption, `app` IPC
 │   ├── KeyMap.js                # key name ↔ Qt.Key mapping, event → action
-│   ├── MainMenu.qml             # tiles + corner icons, two focus zones
+│   ├── MainMenu.qml             # tile carousel, corner icons, background-app panel
 │   ├── WifiPanel.qml            # Wi-Fi status, on/off, networks, password and forget dialogs
 │   ├── FileBrowser.qml          # file system listing, file types, position memory, pick mode
 │   ├── Pointer.qml              # hover selects only on real pointer movement
@@ -308,6 +308,9 @@ NoDisplay/Hidden/terminal entries; drops Exec field codes; resolves the icon
 Chromium profile (menu → Install) gets a `.desktop` file and appears here.
 `LOUNGE_APPS_DIRS` replaces the XDG dirs in tests.
 
+**`lounge-pause`** — `playerctl --all-players pause` (Home, before the app is
+hidden); always exits 0, so a missing playerctl or no player is not an error.
+
 **`lounge-sound`** — PipeWire outputs: `status` (`pw-dump` JSON → `{available,
 default, outputs: [{id, name, description, default}]}`), `test` (`pw-play` of
 `/usr/share/sounds/alsa/Front_Center.wav`), `set <id>` (`wpctl set-default`).
@@ -363,13 +366,25 @@ so a rapidly repeated Enter cannot start two applications.
 | Member | Description |
 |---|---|
 | `currentApp: string` | Application id, empty when idle |
+| `phase: string` | `idle`, `starting`, `running` (on screen), `hidden` (behind the launcher), `closing` |
 | `busy: bool` | `currentApp !== ""` |
+| `foreground: bool` | `starting` or `running`: the launcher ignores keys and shows "Running: …" |
+| `background: bool` | `hidden` or `closing`: the launcher works normally |
 | `launch(appId, argv): bool` | Starts `lounge-run --detach appId argv...`; returns `false` if busy |
-| `launchById(appId, arg): bool` | Builds argv from `Config.apps` / `Config.video` (see 5.3) and calls `launch` |
-| `home()` | If busy: asks the app's windows to close (`ToplevelManager`, every toplevel except the launcher), then runs `lounge-stop` if the app is still running after `input.closeGraceMs` (5 s) or Home is pressed again; no windows → `lounge-stop` at once. If idle: emits `goHome()` |
+| `launchById(appId, arg): bool` | The hidden app itself (same id, no argument) → `restore()`. Otherwise builds argv from `Config.apps` (see 5.3); with an app in the background it is closed first and the new one starts when it has exited (toast "Closing X…") |
+| `openFile(path)` | Like `launchById` for the file's type, always a new start |
+| `home()` | `running` → `hide()`; `starting` → cancels the start; otherwise emits `goHome()` |
+| `hide()` | `lounge-pause` (MPRIS pause of all players via `playerctl`), minimizes the app's windows (`ToplevelManager`, every toplevel except the launcher); phase `hidden`, the launcher keeps its view |
+| `restore()` | Un-minimizes and activates the windows; phase `running` |
+| `close()` | `hidden` → asks the app's windows to close, `lounge-stop` if it still runs after `input.closeGraceMs` (5 s); no windows → `lounge-stop` at once. Called again while closing → `lounge-stop` at once |
 | `signal finished(appId, exitCode)` | Application ended (any reason) |
 | `signal failed(appId, reason)` | Start failed (e.g. command not found); the UI shows a toast |
 | `signal goHome()` | Launcher must show the main menu |
+| `signal closing(appId)` | A hidden app is closed to start another one |
+
+After a launcher restart the adopted app is `hidden` when all its windows are
+minimized. IPC `app status` prints `running:<id>` (also while starting),
+`hidden:<id>`, `closing:<id>` or `idle`; IPC `app close` is `close()`.
 
 IPC target `app` (verified against Quickshell 0.3.2):
 
@@ -423,13 +438,18 @@ the Chromium process lives until its window is closed (Pi OS ships a
 
 1. User presses Home on the remote.
 2. labwc runs `quickshell -c lounge ipc call app home`.
-3. App running → close its windows (graceful exit, so Chromium saves cookies
-   and settings; SIGTERM makes it skip that), `lounge-stop` as the fallback;
-   when `lounge-wait` returns, the launcher shows
-   the view it showed before the launch (directory and selection preserved).
-4. Nothing running → launcher goes to the main menu from any view, closing any
-   dialog.
-5. Launcher unresponsive → `Alt+Home` runs `lounge-stop` directly; `Alt+F4`
+3. App on screen → media players are paused (`lounge-pause`, MPRIS: Chromium,
+   web apps and VLC) and its windows minimized; the launcher shows the view it
+   showed before the launch (directory and selection preserved). The app keeps
+   running: its tile brings it back as it was (no reload); a different tile or
+   file closes it first. The tile shows a dot; Down on the main menu opens the
+   background-app panel with **Return** and **Close**.
+4. Closing (Close, or another app) → close its windows (graceful exit, so
+   Chromium saves cookies and settings; SIGTERM makes it skip that),
+   `lounge-stop` as the fallback.
+5. Nothing on screen → launcher goes to the main menu from any view, closing
+   any dialog.
+6. Launcher unresponsive → `Alt+Home` runs `lounge-stop` directly; `Alt+F4`
    closes the focused window.
 
 ---
@@ -530,27 +550,34 @@ the edges (`highlightRangeMode: ApplyRange`).
 ┌────────────────────────────────────────────────────┐
 │  logo                            20:45   (⚙)  (⏻)  │   logo top-left; small round icons, top-right
 │                                                    │
-│          ┌──────────────┐  ┌──────────────┐        │
-│          │   Browser    │  │    Files     │        │   large tiles: applications only
-│          └──────────────┘  └──────────────┘        │
+│                 ╔════════════════╗                 │
+│    ┌──────────┐ ║ ┌────────────┐ ║ ┌──────────┐    │   carousel: the selected tile is
+│    │ Browser ●│ ║ │   Files    │ ║ │ Jellyfin │    │   always in the middle, under a
+│    └──────────┘ ║ └────────────┘ ║ └──────────┘    │   fixed focus frame; ● = in the
+│                 ╚════════════════╝                 │   background
+│     ┌──────────────────────────────────────┐       │
+│     │ Browser  In the background  [Return] [Close] │   Down: background-app panel
+│     └──────────────────────────────────────┘       │
 └────────────────────────────────────────────────────┘
 ```
 
 - Large tiles are **only for applications** (`Config.apps`). Default: Browser,
-  Files. `ui.layout` = `row` (single centered row) or `grid` (wraps,
-  `ui.gridColumns` columns).
+  Files. One row that scrolls under the fixed frame; side tiles are dimmed.
 - Small round icons in the top-right corner next to the clock, order:
   clock, Settings, Power. Diameter ≥ 48 logical px (default 64).
 - Optional background image (`ui.background`, path), otherwise a solid color.
 
 ### 7.2 Remote navigation
 
-- Two focus zones: `tiles` and `corner`. `up` from the tiles moves to the corner
-  row (restoring the last selected icon); `down` from the corner returns to the
-  tiles (restoring the last tile).
-- `left`/`right` move within the active zone (grid layout: `up`/`down` move
-  between tile rows first; `up` from the first row enters the corner).
+- Three focus zones: `tiles`, `corner` and `running`. `up` from the tiles moves
+  to the corner row (restoring the last selected icon); `down` from the corner
+  returns to the tiles (restoring the last tile). `down` from the tiles opens
+  the background-app panel (only while an app is hidden); `up` or `back`
+  closes it; it also closes when the app exits.
+- `left`/`right` move within the active zone (tiles: the carousel scrolls).
 - `accept` activates. `back` does nothing in the main menu.
+- Mouse: a click on a side tile scrolls it to the middle, a click on the
+  middle one opens it; the wheel scrolls the carousel.
 - Activating a tile: `view: "files"` → file browser; `cmd` → `launchById(id)`.
 
 ### 7.3 PowerDialog
@@ -588,7 +615,7 @@ cancels. Changes are written to `~/.config/lounge/settings.json` and override
 | Accent color | presets from `Config.theme.accents` | live |
 | Font size | Small / Medium / Large (0.85 / 1.0 / 1.2 × base) | live |
 | Tiles | added tiles ("✕ Remove …") and installed applications not added yet ("+ …", web apps first) from `lounge-apps list` | saved as `tiles` in settings.json, shown after `apps` |
-| Console | starts `Config.terminal.cmd` (default `foot --fullscreen`, 16 pt) as app id `terminal` | Home closes it like any app; needs a keyboard |
+| Console | starts `Config.terminal.cmd` (default `foot --fullscreen`, 16 pt) as app id `terminal` | Home hides it like any app; needs a keyboard |
 | About | launcher version, Quickshell version, hostname, IP address | read-only, from `lounge-info` |
 
 ### 8.1 Display change with confirmation
@@ -683,7 +710,7 @@ var keys    = { up: ["Up"], down: ["Down"], left: ["Left"], right: ["Right"],
                 accept: ["Return","Enter","Space","MouseLeft"], back: ["Escape","Backspace","Back","MouseRight"],
                 pageUp: ["PageUp"], pageDown: ["PageDown"], home: ["HomePage"] };
 var input   = { debounceMs: 300, closeGraceMs: 5000 };
-var ui      = { clock: true, clock24h: true, layout: "row", gridColumns: 4, background: "" };
+var ui      = { clock: true, clock24h: true, background: "" };
 var theme   = { accent: "#4fc3f7", accents: [...], fontScale: 1.0, ... };
 var display = { mode: "3840x2160@30", scale: 2, confirmSeconds: 15, modes: [...], scales: [1,1.25,1.5,2] };
 var power   = { reboot: ["systemctl","reboot"], poweroff: ["systemctl","poweroff"] };
@@ -705,7 +732,7 @@ additionally multiplied by `theme.fontScale`.
 - **Applications**: tile list (e.g. YouTube as a second kiosk browser tile).
 - **File browser**: start directory, file types and their programs, hidden files, mount roots.
 - **Behaviour**: browser start page, keys, debounce, clock.
-- **Layout**: tiles in a row or a grid; solid or image background.
+- **Background**: solid color or an image.
 
 Icons: own SVG files in `shell/assets/icons/` (white strokes), referenced by
 name (`globe`, `folder`, `settings`, `power`, `play`, `youtube`, `app`).
@@ -790,7 +817,7 @@ lists targets from `## comments`.
 
 | Target | Behaviour |
 |---|---|
-| `make setup` | One-time Pi setup over `pi_tty`: install packages (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, libinput-tools, foot, qt6ct, pipewire, pipewire-pulse, wireplumber, pipewire-alsa; `fontconfig` and `fonts-dejavu-core`, because Lite ships no fonts at all; git, cmake, ninja-build, pkg-config, ccache, spirv-tools, Qt6 base/declarative/wayland/svg/shadertools dev packages including the `-private-dev` variants, libwayland-dev, wayland-protocols, libcli11-dev, libjemalloc-dev, libdrm-dev) and the QML runtime modules (`qml6-module-qtquick`, `qml6-module-qt-labs-folderlistmodel`, …) plus `qt6-svg-plugins` for the SVG icons. All names verified with `apt-cache policy` on Trixie. Then `make system`, console autologin (`raspi-config nonint do_boot_behaviour B2`), and an idempotent append of the profile snippet to `~/.bash_profile` (marker comment). |
+| `make setup` | One-time Pi setup over `pi_tty`: install packages (labwc, wlr-randr, vlc, chromium, grim, jq, rsync, libinput-tools, foot, qt6ct, pipewire, pipewire-pulse, wireplumber, pipewire-alsa, playerctl; `fontconfig` and `fonts-dejavu-core`, because Lite ships no fonts at all; git, cmake, ninja-build, pkg-config, ccache, spirv-tools, Qt6 base/declarative/wayland/svg/shadertools dev packages including the `-private-dev` variants, libwayland-dev, wayland-protocols, libcli11-dev, libjemalloc-dev, libdrm-dev) and the QML runtime modules (`qml6-module-qtquick`, `qml6-module-qt-labs-folderlistmodel`, …) plus `qt6-svg-plugins` for the SVG icons. All names verified with `apt-cache policy` on Trixie. Then `make system`, console autologin (`raspi-config nonint do_boot_behaviour B2`), and an idempotent append of the profile snippet to `~/.bash_profile` (marker comment). |
 | `make build-qs` | Uploads `deploy/pi/build-quickshell.sh` and runs it with a tty: clone/fetch `QS_REPO` into `~/src/quickshell`, checkout `QS_REF`, `cmake -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DDISTRIBUTOR="lounge-shell" $LEAN_OPTS $QS_CMAKE_OPTS`, where `LEAN_OPTS` disables the features the launcher does not use (crash handler, X11, i3, Hyprland, screencopy, PipeWire, PAM, polkit, greetd, UPower, tray, MPRIS, notifications, Bluetooth, network) and with them their build dependencies, `cmake --build -j$QS_JOBS`, `sudo cmake --install`, write the commit hash to `~/.lounge-quickshell.rev`. |
 | `make sync` | `rsync -az --delete` of `shell/` to `~/.config/quickshell/$QS_CONFIG/` (excludes editor files, `.git`, `*.qmlc`). |
 | `make watch` | Initial sync, then sync on every change in `shell/` (`inotifywait -r -m` on close_write, create, delete, move; ~150 ms debounce). A sync error is printed and does not stop the loop. |
@@ -802,7 +829,7 @@ lists targets from `## comments`.
 | `make tour T=files` | Screenshot tour on the Pi: copies `tests/tours/lib.sh` and `tests/tours/<T>.sh`, which drive the launcher through the `dev` IPC target and take `grim` shots (apps included); fetches them to `.local/shots/pi/<T>-<time>/` and builds a labelled `report.png` (ImageMagick). The files tour keeps demo media in `/tmp/lounge-demo` on the Pi (a test video is generated with ffmpeg on the laptop when available). |
 | `make smoke` | System health check (§13.2). |
 | `make test` | Single-instance lock test over IPC on the Pi (§13.3). |
-| `make stop-app` | Equivalent of Home: `quickshell -c lounge ipc call app home` on the Pi. |
+| `make stop-app` | Closes the running app: `ipc call app home`, then `ipc call app close` on the Pi. |
 | `make keys` | `sudo libinput debug-events --show-keycodes` on the Pi (tty). |
 | `make ssh` | Interactive shell on the Pi over the shared connection. |
 | `make help` | Lists targets with descriptions. |
@@ -953,7 +980,8 @@ live-reloaded through `FileView.watchChanges`). Steps:
    folders) all the way to `/` and then the menu; selection is remembered.
 5. Enter on a video file starts VLC fullscreen; after the film ends or VLC is
    closed the launcher shows the same directory and selection.
-6. **Home closes VLC or the browser and returns to the launcher**; Back in the
+6. **Home hides VLC or the browser (media paused) and returns to the launcher**;
+   the tile brings it back, Close on the menu ends it; Back in the
    browser goes back a page. Home with no app returns to the menu from any view.
 7. While an app runs it is impossible to start a second app or a second instance
    (including rapid repeated Enter and after a launcher reload).

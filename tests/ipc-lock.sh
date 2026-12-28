@@ -32,6 +32,9 @@ if [ "${LOUNGE_TOGGLE_FAKE:-}" = "1" ]; then
     sleep 1.5   # FileView watches the file and reloads it
 fi
 
+# Home hides the app; close ends it.
+stop() { ipc home >/dev/null; ipc close >/dev/null; }
+
 section "single-instance lock over IPC"
 ipc home >/dev/null
 wait_for 5 is_idle
@@ -44,6 +47,8 @@ lounge-run other sleep 1 >/dev/null 2>&1
 assert_eq 99 $? "5. lounge-run outside the launcher → 99 (lock held)"
 assert_eq "false" "$(ipc launch vlc /tmp/x.mkv)" "   other app while busy → false"
 ipc home >/dev/null
+assert_eq "hidden:fake" "$(ipc status)" "   Home hides it"
+ipc close >/dev/null
 wait_for 5 is_idle
 assert_eq "idle" "$(ipc status)" "6. idle after home"
 assert_eq "idle" "$(lounge-status)" "   helper status idle too"
@@ -52,7 +57,7 @@ section "rapid repeated launches"
 results=""
 for _ in 1 2 3 4 5; do results+="$(ipc launch fake 30) "; done
 assert_eq "true false false false false " "$results" "only the first of 5 rapid launches succeeds"
-ipc home >/dev/null
+stop
 wait_for 5 is_idle
 assert_eq "idle" "$(ipc status)" "idle after home"
 

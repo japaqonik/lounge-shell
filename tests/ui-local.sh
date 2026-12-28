@@ -14,6 +14,9 @@ V="$LOUNGE_TEST_TMP/videos"
 
 act() { for a in "$@"; do $QS_CMD ipc call dev action "$a" >/dev/null; done; sleep 0.15; }
 state() { $QS_CMD ipc call dev state; }
+status() { $QS_CMD ipc call app status; }
+# Home hides the app; close ends it (the Close button on the menu).
+stop_app() { $QS_CMD ipc call app home >/dev/null; $QS_CMD ipc call app close >/dev/null; wait_for 6 is_idle; }
 q() { state | jq -r "$1"; }
 shot() { $QS_CMD ipc call dev shot "$SHOTS/$1.png" >/dev/null; sleep 0.4; }
 is_idle() { [ "$($QS_CMD ipc call app status)" = "idle" ]; }
@@ -30,6 +33,10 @@ act right
 assert_eq "files" "$(q .menu.selected)" "Right → Files tile"
 act right
 assert_eq "files" "$(q .menu.selected)" "Right at the end stays"
+sleep 0.4
+assert_eq "true" "$(q .menu.centered)" "carousel: the selected tile moves to the middle"
+act down
+assert_eq "tiles" "$(q .menu.zone)" "Down without a background app does nothing"
 act up
 assert_eq "corner:settings" "$(q '.menu.zone + ":" + .menu.selected')" "Up → corner, Settings"
 act right
@@ -113,14 +120,29 @@ act accept
 assert_eq "idle" "$($QS_CMD ipc call app status)" "Enter right after the app exits is debounced"
 sleep 0.4
 
-# Home while playing: stops the app, keeps the view.
-LOUNGE_FAKE_PLAY=30 act accept
+# Home while playing: pauses and hides the app, keeps the view.
+# (the fake player plays for the seconds in this file, 2 by default)
+echo 30 >"$LOUNGE_TEST_TMP/fake-play-seconds"
 act accept
-assert_eq "running:video" "$($QS_CMD ipc call app status)" "second playback started"
+assert_eq "running:video" "$(status)" "second playback started"
+pid1=$(cut -d' ' -f1 "$LOUNGE_RUNTIME_DIR/lounge.pid")
 $QS_CMD ipc call app home >/dev/null
-wait_for 5 is_idle
-assert_eq "idle" "$($QS_CMD ipc call app status)" "Home stops the player"
+sleep 0.3
+assert_eq "hidden:video" "$(status)" "Home hides the player (it keeps running)"
+assert_match "--all-players pause" "$(cat "$FAKE_PLAYERCTL_LOG" 2>/dev/null)" "Home pauses media players"
 assert_eq "files:zażółć gęślą.mkv" "$(q '.view + ":" + .files.selected')" "view and selection kept after Home"
+act down
+assert_eq "zażółć gęślą.mkv" "$(q .files.selected)" "the launcher takes the keys while the app is hidden"
+act up
+# Opening a file again starts the player anew (closes the hidden one first).
+act accept
+assert_eq "Closing video…" "$(q .toast)" "the hidden player is closed first"
+wait_for 6 bash -c "[ \"\$($QS_CMD ipc call app status)\" = running:video ] && [ \"\$(cut -d' ' -f1 $LOUNGE_RUNTIME_DIR/lounge.pid)\" != $pid1 ]"
+assert_eq "running:video" "$(status)" "then the file starts in a new player"
+stop_app
+assert_eq "idle" "$(status)" "Close ends the hidden player"
+rm -f "$LOUNGE_TEST_TMP/fake-play-seconds"
+sleep 0.4
 
 act back
 wait_for 5 files_ready "$V"
@@ -323,8 +345,13 @@ act accept
 assert_eq "running:terminal" "$($QS_CMD ipc call app status)" "Console starts the terminal"
 assert_true "{appScale*15} expanded to 30 (ui.appScale 2)" pgrep -f "^sleep 30\$"
 $QS_CMD ipc call app home >/dev/null
-wait_for 5 is_idle
-assert_eq "settings" "$(q .view)" "Home closes it, back in Settings"
+sleep 0.3
+assert_eq "hidden:terminal" "$(status)" "Home hides it"
+assert_eq "settings" "$(q .view)" "back in Settings"
+act accept
+assert_eq "running:terminal" "$(status)" "Console again brings the same one back"
+assert_eq "1" "$(pgrep -cf '^sleep 30$')" "no second console started"
+stop_app
 sleep 0.4
 
 # Tiles from installed applications (fixture .desktop files).
@@ -343,21 +370,50 @@ assert_match "^✕  Remove Sleeper\|\+  Jellyfin$" "$(labels)" "added tile offer
 act back back
 assert_eq "menu" "$(q .view)" "back on the menu"
 assert_match "Sleeper" "$(q '.menu.labels | join("|")')" "new tile on the main menu"
-# Select the tile by its position (tiles wrap into rows in a narrow window).
 act down
-cols=$(q .menu.columns); t=$(q '.menu.labels | index("Sleeper")')
-while [ "$(q .menu.index)" -ge "$cols" ]; do act up; done
-while [ "$(( $(q .menu.index) % cols ))" -gt 0 ]; do act left; done
-for ((k = 0; k < t / cols; k++)); do act down; done
-for ((k = 0; k < t % cols; k++)); do act right; done
+t=$(q '.menu.labels | index("Sleeper")')
+for ((k = 0; k < 10; k++)); do [ "$(q .menu.index)" -lt "$t" ] || break; act right; done
 assert_eq "tile:sleeper" "$(q .menu.selected)" "tile selected"
+act accept
+assert_eq "running:tile:sleeper" "$(status)" "the tile starts its program"
+pid1=$(cat "$LOUNGE_RUNTIME_DIR/lounge.pid")
+
+section "app in the background"
+$QS_CMD ipc call app home >/dev/null
+sleep 0.3
+assert_eq "hidden:tile:sleeper" "$(status)" "Home hides the app"
+assert_eq "menu:tile:sleeper" "$(q '.view + ":" + .menu.background')" "menu knows the background app"
+sleep 0.4
 shot 17-menu-tile
 act accept
-assert_eq "running:tile:sleeper" "$($QS_CMD ipc call app status)" "the tile starts its program"
+assert_eq "running:tile:sleeper" "$(status)" "its tile brings it back"
+assert_eq "$pid1" "$(cat "$LOUNGE_RUNTIME_DIR/lounge.pid")" "same process, not restarted"
 $QS_CMD ipc call app home >/dev/null
-wait_for 5 is_idle
+sleep 0.3
+act down
+assert_eq "running:return" "$(q '.menu.zone + ":" + .menu.selected')" "Down → running app panel, Return"
 sleep 0.4
-act up up up left accept
+shot 18-running-panel
+act accept
+assert_eq "running:tile:sleeper" "$(status)" "Return brings it back"
+assert_eq "tiles" "$(q .menu.zone)" "panel closed"
+$QS_CMD ipc call app home >/dev/null
+sleep 0.3
+assert_eq "true" "$($QS_CMD ipc call app launch fake 30)" "another app while one is hidden"
+assert_eq "Closing Sleeper…" "$(q .toast)" "the hidden one is closed first"
+wait_for 6 bash -c "[ \"\$($QS_CMD ipc call app status)\" = running:fake ]"
+assert_eq "running:fake" "$(status)" "then the new one starts"
+$QS_CMD ipc call app home >/dev/null
+sleep 0.3
+act down right
+assert_eq "close" "$(q .menu.selected)" "Right → Close"
+act accept
+wait_for 6 is_idle
+assert_eq "idle" "$(status)" "Close ends the app"
+sleep 0.3
+assert_eq "tiles" "$(q .menu.zone)" "panel gone with the app"
+act back up
+act up left accept
 act pageDown up up accept
 assert_eq "tiles" "$(q .settings.picker)" "Tiles picker again"
 act accept
@@ -375,9 +431,8 @@ echo "// reload $(date +%s%N)" >>"$LOUNGE_TEST_TMP/shell/MainMenu.qml"
 sleep 2.5
 assert_eq "running:fake" "$($QS_CMD ipc call app status)" "after hot reload the running app is adopted"
 assert_eq "running:fake" "$(lounge-status)" "the app survived the reload"
-$QS_CMD ipc call app home >/dev/null
-wait_for 5 is_idle
-assert_eq "idle" "$($QS_CMD ipc call app status)" "Home stops the adopted app"
+stop_app
+assert_eq "idle" "$(status)" "the adopted app can be closed"
 
 section "start failure"
 cp "$LOUNGE_SETTINGS" "$LOUNGE_TEST_TMP/settings.bak"

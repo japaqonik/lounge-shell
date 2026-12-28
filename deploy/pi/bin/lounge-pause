@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# lounge-pause: pauses every MPRIS media player (Chromium, web apps, VLC)
+# before the launcher hides the running app. Never fails: without playerctl
+# or players there is simply nothing to pause.
+# LOUNGE_PLAYERCTL replaces playerctl (tests).
+"${LOUNGE_PLAYERCTL:-playerctl}" --all-players pause >/dev/null 2>&1
+exit 0

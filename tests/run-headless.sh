@@ -46,6 +46,11 @@ printf 'Home\t80\tWPA2\nCafé\t60\t\nNeighbour\t40\tWPA2\n' >"$FAKE_NM/networks"
 echo Home >"$FAKE_NM/active"
 printf 'u-home\tHome\n' >"$FAKE_NM/saved"
 
+# Fake playerctl: records the pause on Home.
+export LOUNGE_PLAYERCTL="$TMP/fake-playerctl" FAKE_PLAYERCTL_LOG="$TMP/playerctl.log"
+printf '#!/bin/sh\necho "$@" >>"%s"\n' "$FAKE_PLAYERCTL_LOG" >"$LOUNGE_PLAYERCTL"
+chmod +x "$LOUNGE_PLAYERCTL"
+
 # Fake PipeWire: two HDMI outputs, the first one is the default.
 export FAKE_PW="$TMP/pw" LOUNGE_PW_DUMP="$ROOT/tests/fake-pw-dump" \
        LOUNGE_WPCTL="$ROOT/tests/fake-wpctl" LOUNGE_PW_PLAY="$ROOT/tests/fake-pw-play"
@@ -79,7 +84,7 @@ cat >"$LOUNGE_SETTINGS" <<EOF
     "mountRoots": ["$TMP/media"],
     "types": [
       { "id": "video", "label": "Video", "icon": "film", "extensions": ["mkv", "mp4", "webm", "avi"],
-        "open": ["sh", "-c", "sleep \${LOUNGE_FAKE_PLAY:-2}", "fake-player"] },
+        "open": ["sh", "-c", "sleep \$(cat $TMP/fake-play-seconds 2>/dev/null || echo 2)", "fake-player"] },
       { "id": "image", "label": "Image", "icon": "image", "extensions": ["jpg"] }
     ]
   },

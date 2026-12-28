@@ -16,8 +16,8 @@ ipc() { $QS ipc call "$@"; }
 act() { for a in "$@"; do ipc dev action "$a" >/dev/null; done; sleep 0.4; }
 q() { ipc dev state | jq -r "$1"; }
 status() { ipc app status; }
-# Home key; waits for the app to close.
-home() { ipc app home >/dev/null; sleep 1.5; }
+# Home key, then Close for an app left in the background; waits for it to close.
+home() { ipc app home >/dev/null; ipc app close >/dev/null; sleep 1.5; }
 # Waits until the file browser shows folder $1 (loaded).
 ready() {
     for _ in $(seq 50); do
@@ -32,6 +32,7 @@ need_view() {
     [ "$(q .view)" = "$1" ] && return 0
     echo "ABORT: expected view $1, got $(q .view) ($(status))" >&2
     ipc app home >/dev/null
+    ipc app close >/dev/null
     exit 1
 }
 # shot <label> [delay]: screenshot at half size after `delay` seconds.

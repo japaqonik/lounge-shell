@@ -16,7 +16,7 @@ case "$cmd" in
         pi_run 'pkill -x labwc || true'
         ;;
     stop-app)
-        pi_gui "quickshell -c '$QS_CONFIG' ipc call app home"
+        pi_gui "quickshell -c '$QS_CONFIG' ipc call app home; quickshell -c '$QS_CONFIG' ipc call app close"
         ;;
     keys)
         info "press keys on the remote, Ctrl+C to stop"
