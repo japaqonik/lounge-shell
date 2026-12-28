@@ -318,6 +318,7 @@ ShellRoot {
                 view: st.view,
                 app: AppRunner.currentApp,
                 phase: AppRunner.phase,
+                windows: AppRunner.appWindows().map(w => ({ appId: w.appId, minimized: w.minimized })),
                 power: power.visible,
                 powerIndex: power.buttonIndex,
                 powerLast: power.lastAction,

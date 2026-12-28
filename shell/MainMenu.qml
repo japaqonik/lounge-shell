@@ -286,7 +286,7 @@ Item {
         id: panel
         readonly property var app: AppRunner.findApp(AppRunner.currentApp)
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(parent.width - 2 * Theme.margin, Theme.tileWidth * 2.6)
+        width: Math.min(parent.width - 2 * Theme.margin, Theme.tileWidth * 3.6)
         height: Theme.tileHeight * 0.62
         y: root.zone === "running" ? parent.height - height - Theme.margin : parent.height + Theme.border
         radius: Theme.radius

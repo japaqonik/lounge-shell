@@ -9,8 +9,8 @@ name="${1:-}"
 tour="$REPO_ROOT/tests/tours/$name.sh"
 [ -n "$name" ] && [ -f "$tour" ] || die "usage: make tour T=<name>; tours: $(cd "$REPO_ROOT/tests/tours" && ls ./*.sh | sed 's|^\./||; s|\.sh$||' | grep -v '^lib$' | xargs)"
 
-# A test video for the files tour (generated once, if ffmpeg is installed).
-if [ "$name" = files ] && command -v ffmpeg >/dev/null \
+# A test video for the files and background tours (generated once, if ffmpeg is installed).
+if { [ "$name" = files ] || [ "$name" = background ]; } && command -v ffmpeg >/dev/null \
    && ! pi_run 'test -f "/tmp/lounge-demo/Videos/Test pattern (30 s).mp4"'; then
     clip="$REPO_ROOT/.local/test-clip.mp4"
     mkdir -p "$REPO_ROOT/.local"
