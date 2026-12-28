@@ -602,6 +602,12 @@ Item {
             anchors.fill: parent
             anchors.margins: Theme.spacing
             spacing: Theme.unit * 1.5
+            Logo {
+                // Chair + name are 1553 SVG units wide for 209 high: fit the panel.
+                size: Math.min(Theme.unit * 9, parent.width * 209 / 1553)
+                wordmark: true
+            }
+            Item { width: 1; height: Theme.unit }
             Repeater {
                 model: [
                     ["Lounge Shell", root.version || "?"],

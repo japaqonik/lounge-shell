@@ -1,4 +1,15 @@
-# Lounge Shell
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="branding/logo-horizontal-dark.svg">
+    <img src="branding/logo-horizontal-light.svg" alt="Lounge Shell" width="480">
+  </picture>
+</h1>
+
+<p align="center"><b>A couch-friendly TV launcher for the Raspberry Pi 5</b></p>
+
+<p align="center">
+  <img src=".docs/img/menu.png" alt="The main menu on a TV: Browser, Files and Jellyfin tiles" width="800">
+</p>
 
 A small TV shell for a Raspberry Pi 5 and a 4K television, built on
 [Quickshell](https://quickshell.org) and labwc. You drive it from the couch
@@ -27,6 +38,7 @@ The full specification is in [`.docs/lounge-spec.md`](.docs/lounge-spec.md).
 | `shell/config.js` | Default configuration: apps, keys, theme, paths |
 | `deploy/scripts/` | Scripts the Makefile runs on the dev machine |
 | `deploy/pi/` | Files installed on the Pi: labwc config, systemd unit, helper scripts |
+| `branding/` | Logo files and app icons ([usage](branding/README.md)) |
 | `tests/` | Local test suite (`make check`) and the Pi IPC test |
 
 Run `make help` to list all commands.

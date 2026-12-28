@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs
+import qs.components
 import "KeyMap.js" as KeyMap
 
 // Lounge Shell entry point: one full-screen window, view switching, a single
@@ -145,7 +146,7 @@ ShellRoot {
                 id: runningOverlay
                 anchors.fill: parent
                 visible: AppRunner.busy
-                color: Theme.scrim
+                color: Theme.background
                 z: 50
 
                 MouseArea { anchors.fill: parent; hoverEnabled: true }
@@ -153,6 +154,11 @@ ShellRoot {
                 Column {
                     anchors.centerIn: parent
                     spacing: Theme.spacing
+                    Logo {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        size: Theme.unit * 24
+                    }
+                    Item { width: 1; height: Theme.unit }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: (AppRunner.phase === "starting" ? "Starting " : "Running: ") + appLabel(AppRunner.currentApp)

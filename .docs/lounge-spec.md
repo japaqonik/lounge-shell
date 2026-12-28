@@ -143,7 +143,7 @@ lounge-shell/
 ├── Makefile                     # all developer commands (§11, §12, §13)
 ├── README.md                    # installation, daily workflow, key remapping
 ├── .gitignore                   # deploy/pi.env, .local/, shot-*.png
-├── .docs/lounge-spec.md         # this document
+├── .docs/lounge-spec.md         # this document (.docs/img/: README screenshot)
 ├── shell/                       # QML; synced to ~/.config/quickshell/lounge on the Pi
 │   ├── shell.qml                # entry point: window, view switching, key dispatch, overlays, dev IPC
 │   ├── VERSION                  # launcher version shown in Settings → About
@@ -160,8 +160,10 @@ lounge-shell/
 │   ├── SettingsView.qml         # settings list and value pickers
 │   ├── PowerDialog.qml          # Cancel / Restart / Power off
 │   ├── ConfirmDisplayDialog.qml # 15 s "Keep this setting?" countdown
-│   ├── components/              # Tile, RoundIcon, DialogButton, Modal, Icon (imported as `qs.components`)
-│   └── assets/icons/*.svg       # own white SVG icons (no icon font needed on the Pi)
+│   ├── components/              # Tile, RoundIcon, DialogButton, Modal, Icon, Logo (imported as `qs.components`)
+│   ├── assets/icons/*.svg       # own white SVG icons (no icon font needed on the Pi)
+│   └── assets/logo/*.svg        # chair and wordmark, used by components/Logo.qml
+├── branding/                    # logo files, app icons, social preview (see branding/README.md)
 ├── deploy/
 │   ├── pi.env.example           # Pi address, user, build options (copied to pi.env)
 │   ├── scripts/                 # run on the dev machine: lib.sh, setup.sh, build-qs.sh, sync.sh,
@@ -526,7 +528,7 @@ the edges (`highlightRangeMode: ApplyRange`).
 
 ```
 ┌────────────────────────────────────────────────────┐
-│                                  20:45   (⚙)  (⏻)  │   small round icons, top-right
+│  logo                            20:45   (⚙)  (⏻)  │   logo top-left; small round icons, top-right
 │                                                    │
 │          ┌──────────────┐  ┌──────────────┐        │
 │          │   Browser    │  │    Files     │        │   large tiles: applications only

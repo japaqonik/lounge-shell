@@ -104,6 +104,15 @@ Item {
         };
     }
 
+    // Top-left corner: logo, on the same line as the clock.
+    Logo {
+        anchors.left: parent.left
+        anchors.leftMargin: Theme.margin
+        anchors.verticalCenter: cornerRow.verticalCenter
+        size: Theme.cornerIcon * 0.8
+        wordmark: true
+    }
+
     // Top-right corner: clock, Settings, Power.
     Row {
         id: cornerRow
